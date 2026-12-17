@@ -18,10 +18,10 @@ Frontend wiring (supabase-js) and localStorage data migration are out of scope.
 
 ## Tasks
 
-- [ ] T1 — S1, S2, S3, S7, S8, S9 — migration `supabase/migrations/*_init_rapport.sql` — inline — commit: pending
-- [ ] T2 — S6, S10 — `supabase/tests/rls_check.sql` (BEGIN…ROLLBACK, raises on failure) — inline, same commit as T1 — commit: pending
-- [ ] T3 — S4 — `supabase/seed.sql` (admin email variable, idempotent) — inline — commit: pending
-- [ ] T4 — S5, S6 — `docs/SUPABASE.md` (SQL Editor steps + manual checklist) — inline — commit: pending
+- [x] T1 — S1, S2, S3, S7, S8, S9 — migration `supabase/migrations/*_init_rapport.sql` — inline — commit: 176de21
+- [x] T2 — S6, S10 — `supabase/tests/rls_check.sql` (BEGIN…ROLLBACK, raises on failure) — inline, same commit as T1 — commit: 176de21
+- [x] T3 — S4 — `supabase/seed.sql` (admin email variable, idempotent) — inline — commit: 0948c24
+- [x] T4 — S5, S6 — `docs/SUPABASE.md` (SQL Editor steps + manual checklist) — inline — commit: 0948c24
 - [ ] T5 — all — run migration+seed+checks against a local Postgres harness with stubbed `auth`; independent verify (Risk item 2: security); native review — commit: n/a
 
 ## Log
@@ -37,3 +37,4 @@ Explícame paso a paso cómo correr la migración en el SQL Editor de Supabase. 
 - L2 (user, plan approval answers): "1. Tabla aparte project_billing (recomendado). 2. Marcar SUS deals como perdidos, Crear clientes, Crear eventos en la agenda. 3. Vista de solo lectura para el seller con moneda, tarifario, IGV, plan de pagos y también los datos de la empresa (nombre, RUC, dirección, email, teléfono, web y logo), porque la propuesta impresa los necesita. Solo el admin puede modificar org_settings. 4. Aprobado con estas respuestas, implementá. Además: asegúrate de que el trigger de registro también se dispare cuando el email se confirma después (AFTER INSERT OR UPDATE OF email_confirmed_at), porque con enlace mágico la confirmación ocurre al primer login. Agrega a rls_check.sql pruebas para lose_deal, para los eventos del seller (crear, editar y borrar solo los suyos), para que el seller cree y edite clientes pero no los elimine, y para que el seller lea pero no modifique org_settings."
 - L3 (decision): auth.users trigger acts only once email_confirmed_at is set (prevents claiming an invited email without owning it). Seller "edit customers" = any customer of the org; seller events = own (created_by). lose_deal = RPC that inserts the lost_deal and deletes the deal atomically (superseded: was SECURITY INVOKER; now SECURITY DEFINER with explicit org + admin-or-owner checks, so sellers get no direct DELETE on deals). org_settings stays a single `settings jsonb` mirroring `Settings`; sellers read `org_settings_public` (no team/profile/lastBackupAt), never the base table.
 - L4 (evidence, independent verify): 99 checks + 24/24 mutations passed, but B1: a seller could `update profiles set id = <uninvited auth user>` and hand over its access (table-wide UPDATE grant). Fixed with column-level grant `update (full_name, role)` on profiles; also revoked TRUNCATE/REFERENCES/TRIGGER from authenticated (A2); docs A3-A5 applied. RED observed for the new tests before the fix; after: 104 checks, 26/26 mutations killed (PGlite harness with stubbed Supabase auth, outside the repo). Not verified: hosted Supabase SQL Editor run (needs the user's project).
+- L5 (slices): 176de21 = schema + RLS + checks (~1000 lines, security, kept as one unit because tests belong with the policies they pin); 0948c24 = seed + docs. Above the ~400-line guideline; delivery shape (one PR vs chained) is the user's call when publishing.
