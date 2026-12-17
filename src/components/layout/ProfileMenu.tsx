@@ -1,4 +1,4 @@
-import { Languages, LogOut, Moon, RotateCcw, Search, Sun } from 'lucide-react';
+import { Languages, LogOut, Moon, RotateCcw, Search, Settings, Sun } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
@@ -6,6 +6,7 @@ import { cn } from '../../lib/format';
 import type { Theme } from '../../lib/theme';
 import { Kbd } from '../ui/primitives';
 import { useLang, useT } from '../../lib/i18n';
+import { useStore } from '../../store/AppStore';
 
 interface ProfileMenuProps {
   children: ReactNode;
@@ -14,10 +15,12 @@ interface ProfileMenuProps {
   onOpenPalette: () => void;
   onResetDemo: () => void;
   onLogout: () => void;
+  onOpenSettings: () => void;
 }
 
-export function ProfileMenu({ children, theme, onToggleTheme, onOpenPalette, onResetDemo, onLogout }: ProfileMenuProps) {
+export function ProfileMenu({ children, theme, onToggleTheme, onOpenPalette, onResetDemo, onLogout, onOpenSettings }: ProfileMenuProps) {
   const t = useT();
+  const { profile, company } = useStore().settings;
   const { lang, toggle: toggleLang } = useLang();
   const [open, setOpen] = useState(false);
   // Restablecer pide un segundo click para confirmar (sin diálogos del navegador)
@@ -59,11 +62,14 @@ export function ProfileMenu({ children, theme, onToggleTheme, onOpenPalette, onR
       {open && (
         <div role="menu" className="animate-pop absolute right-0 top-full z-40 mt-2 w-64 rounded-xl border border-line-strong bg-surface-2 p-1.5 shadow-2xl shadow-shade/60">
           <div className="px-2.5 pb-2 pt-1.5">
-            <p className="text-[13px] font-medium text-fg">Andrea Paz</p>
-            <p className="text-[11.5px] text-fg-subtle">andrea@rapport.agency · Head of Sales</p>
+            <p className="text-[13px] font-medium text-fg">{profile.name}</p>
+            <p className="text-[11.5px] text-fg-subtle">
+              {t(profile.role)} · {company.name}
+            </p>
           </div>
           <div className="my-1 h-px bg-line" />
           <MenuItem icon={Search} label={t('Búsqueda global')} hint="Ctrl K" onClick={run(onOpenPalette)} />
+          <MenuItem icon={Settings} label={t('Ajustes')} onClick={run(onOpenSettings)} />
           <MenuItem icon={theme === 'dark' ? Sun : Moon} label={theme === 'dark' ? t('Modo claro') : t('Modo oscuro')} onClick={run(onToggleTheme)} />
           <MenuItem
             icon={RotateCcw}

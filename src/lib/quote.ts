@@ -1,8 +1,10 @@
-import { PAYMENT_PLAN } from '../data/projects';
+import { DEFAULT_PAYMENT_PLAN, paymentSchedule } from '../data/projects';
 import type { Quote, QuoteItem, QuoteRole } from '../types';
 import { uid } from './format';
 
-/** Tarifario de la agencia (USD/h) */
+export type RateCard = Record<QuoteRole, number>;
+
+/** Tarifario por defecto de la agencia (por hora); el vigente se edita en Ajustes (`settings.rateCard`) */
 export const RATE_CARD: Record<QuoteRole, number> = {
   pm: 40,
   design: 45,
@@ -89,30 +91,38 @@ export const TEMPLATES: Record<TemplateId, { name: string; lines: Line[] }> = {
   },
 };
 
-export const newItem = (role: QuoteRole = 'frontend', description = '', hours = 8): QuoteItem => ({
+export const newItem = (role: QuoteRole = 'frontend', description = '', hours = 8, rateCard: RateCard = RATE_CARD): QuoteItem => ({
   id: uid(),
   role,
   description,
   hours,
-  rate: RATE_CARD[role],
+  rate: rateCard[role],
 });
+
+/** Suma de los porcentajes de un plan de pagos */
+export const paymentPlanSum = (plan: readonly number[]) => plan.reduce((s, p) => s + p, 0);
+
+/** Un plan de pagos es válido si tiene al menos un hito, todos positivos, y suma exactamente 100 */
+export const isValidPaymentPlan = (plan: readonly number[]) =>
+  plan.length > 0 && plan.every((p) => Number.isFinite(p) && p > 0) && Math.abs(paymentPlanSum(plan) - 100) < 1e-9;
 
 /**
  * Partidas de una plantilla. Con `targetValue` escala las horas para que el neto
  * se acerque a ese monto (redondeando a bloques de 4 h).
  */
-export function itemsFromTemplate(id: TemplateId, targetValue?: number): QuoteItem[] {
-  const base = TEMPLATES[id].lines.map(([role, description, hours]) => newItem(role, description, hours));
+export function itemsFromTemplate(id: TemplateId, targetValue?: number, rateCard: RateCard = RATE_CARD): QuoteItem[] {
+  const base = TEMPLATES[id].lines.map(([role, description, hours]) => newItem(role, description, hours, rateCard));
   if (!targetValue) return base;
   const subtotal = base.reduce((s, i) => s + i.hours * i.rate, 0);
   const factor = targetValue / subtotal;
   return base.map((i) => ({ ...i, hours: Math.max(4, Math.round((i.hours * factor) / 4) * 4) }));
 }
 
-export const emptyQuote = (): Quote => ({
+/** Cotización nueva; `includeTax` parte del valor por defecto de Ajustes */
+export const emptyQuote = (includeTax = false): Quote => ({
   items: [],
   discountPct: 0,
-  includeTax: false,
+  includeTax,
   validDays: 30,
   notes: '',
   version: 0,
@@ -132,7 +142,7 @@ export interface QuoteTotals {
   payments: { label: string; pct: number; amount: number }[];
 }
 
-export function quoteTotals(q: Pick<Quote, 'items' | 'discountPct' | 'includeTax'>): QuoteTotals {
+export function quoteTotals(q: Pick<Quote, 'items' | 'discountPct' | 'includeTax'>, plan: readonly number[] = DEFAULT_PAYMENT_PLAN): QuoteTotals {
   const items = q.items.filter((i) => i.hours > 0 && i.rate > 0);
   const hours = items.reduce((s, i) => s + i.hours, 0);
   const subtotal = items.reduce((s, i) => s + i.hours * i.rate, 0);
@@ -153,7 +163,7 @@ export function quoteTotals(q: Pick<Quote, 'items' | 'discountPct' | 'includeTax
     total: net + tax,
     weeks: hours ? Math.ceil(hours / WEEKLY_CAPACITY) : 0,
     byRole,
-    payments: PAYMENT_PLAN.map((p) => ({ label: p.label, pct: p.pct, amount: Math.round((net * p.pct) / 100) })),
+    payments: paymentSchedule(plan).map((p) => ({ label: p.label, pct: p.pct, amount: Math.round((net * p.pct) / 100) })),
   };
 }
 

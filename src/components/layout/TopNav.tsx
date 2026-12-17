@@ -5,12 +5,14 @@ import { cn } from '../../lib/format';
 import type { Theme } from '../../lib/theme';
 import { Avatar, Kbd } from '../ui/primitives';
 import { useLang, useT } from '../../lib/i18n';
+import { useStore } from '../../store/AppStore';
 
 export const NAV_TABS = ['Overview', 'Pipeline', 'Customers', 'Schedule', 'Finance', 'Growth', 'Projects'] as const;
 export type NavTab = (typeof NAV_TABS)[number];
 
 interface TopNavProps {
-  active: NavTab;
+  /** null = ninguna pestaña activa (p. ej. en Ajustes) */
+  active: NavTab | null;
   onChange: (tab: NavTab) => void;
   query: string;
   onQuery: (q: string) => void;
@@ -20,10 +22,12 @@ interface TopNavProps {
   onOpenPalette: () => void;
   onResetDemo: () => void;
   onLogout: () => void;
+  onOpenSettings: () => void;
 }
 
-export function TopNav({ active, onChange, query, onQuery, searchRef, theme, onToggleTheme, onOpenPalette, onResetDemo, onLogout }: TopNavProps) {
+export function TopNav({ active, onChange, query, onQuery, searchRef, theme, onToggleTheme, onOpenPalette, onResetDemo, onLogout, onOpenSettings }: TopNavProps) {
   const t = useT();
+  const { profile } = useStore().settings;
   const { lang, toggle: toggleLang } = useLang();
   return (
     <header className="relative z-30 flex h-14 shrink-0 items-center gap-6 border-b border-line bg-canvas/80 px-4 backdrop-blur md:px-5">
@@ -104,11 +108,18 @@ export function TopNav({ active, onChange, query, onQuery, searchRef, theme, onT
 
         <span className="hidden h-5 w-px bg-line-strong lg:block" />
 
-        <ProfileMenu theme={theme} onToggleTheme={onToggleTheme} onOpenPalette={onOpenPalette} onResetDemo={onResetDemo} onLogout={onLogout}>
-          <Avatar name="Andrea Paz" size="md" />
+        <ProfileMenu
+          theme={theme}
+          onToggleTheme={onToggleTheme}
+          onOpenPalette={onOpenPalette}
+          onResetDemo={onResetDemo}
+          onLogout={onLogout}
+          onOpenSettings={onOpenSettings}
+        >
+          <Avatar name={profile.name} size="md" />
           <span className="hidden text-left leading-tight xl:block">
-            <span className="block text-[13px] font-medium text-fg">Andrea Paz</span>
-            <span className="block text-[11px] text-fg-subtle">Head of Sales</span>
+            <span className="block text-[13px] font-medium text-fg">{profile.name}</span>
+            <span className="block text-[11px] text-fg-subtle">{t(profile.role)}</span>
           </span>
           <ChevronDown className="size-3.5 text-fg-subtle" />
         </ProfileMenu>

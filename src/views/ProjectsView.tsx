@@ -200,9 +200,16 @@ function ProjectDrawer({
   navigate: ViewProps['navigate'];
   notify: ViewProps['notify'];
 }) {
-  const { updateProject, advancePhase, setMilestoneStatus } = useStore();
+  const { updateProject, advancePhase, setMilestoneStatus, settings } = useStore();
   const t = useT();
   if (!p) return null;
+
+  // Personas elegibles: el equipo de Ajustes + quienes ya están asignados aunque no figuren ahí
+  const teamNames = settings.team.map((m) => m.name);
+  const leadOptions = teamNames.includes(p.lead) ? teamNames : [p.lead, ...teamNames];
+  const memberOptions = [...new Set([...teamNames, ...p.team])].filter((n) => n !== p.lead);
+  const toggleMember = (name: string) =>
+    updateProject(p.id, { team: p.team.includes(name) ? p.team.filter((n) => n !== name) : [...p.team, name] });
 
   const phaseIdx = PHASES.findIndex((x) => x.id === p.phase);
   const nextPhase = PHASES[phaseIdx + 1];
@@ -363,20 +370,47 @@ function ProjectDrawer({
       </DrawerSection>
 
       <DrawerSection title={t('Equipo y stack')}>
-        <ul className="space-y-2">
-          {[p.lead, ...p.team].map((n, i) => (
-            <li key={n} className="flex items-center gap-2.5 text-[13px] text-fg-muted">
-              <Avatar name={n} size="sm" />
-              {n}
-              <span className="text-[11px] text-fg-subtle">{i === 0 ? 'Project lead' : t('Equipo')}</span>
-            </li>
-          ))}
-          {p.team.length === 0 && (
-            <li className="flex items-center gap-2 text-xs text-fg-subtle">
-              <Users className="size-3.5" /> {t('Equipo por asignar en el kickoff')}
-            </li>
-          )}
-        </ul>
+        <label className="flex items-center gap-2.5 text-[13px] text-fg-muted">
+          <Avatar name={p.lead} size="sm" />
+          <span className="text-[11px] text-fg-subtle">Project lead</span>
+          <select
+            id={`lead-${p.id}`}
+            value={p.lead}
+            onChange={(e) => updateProject(p.id, { lead: e.target.value, team: p.team.filter((n) => n !== e.target.value) })}
+            className="h-8 min-w-0 flex-1 rounded-md border border-line bg-surface-2 px-2 text-[13px] text-fg outline-none focus:border-ink/25"
+          >
+            {leadOptions.map((n) => (
+              <option key={n} value={n} className="bg-surface-2">
+                {n}
+              </option>
+            ))}
+          </select>
+        </label>
+        <div role="group" aria-label={t('Equipo')} className="mt-3 flex flex-wrap gap-1.5">
+          {memberOptions.map((n) => {
+            const on = p.team.includes(n);
+            return (
+              <button
+                key={n}
+                type="button"
+                aria-pressed={on}
+                onClick={() => toggleMember(n)}
+                className={cn(
+                  'flex h-7 items-center gap-1.5 rounded-full border pl-1 pr-2.5 text-xs transition-colors',
+                  on ? 'border-ink/20 bg-ink/[0.08] text-fg' : 'border-line text-fg-subtle hover:text-fg-muted',
+                )}
+              >
+                <Avatar name={n} size="xs" />
+                {n}
+              </button>
+            );
+          })}
+        </div>
+        {p.team.length === 0 && (
+          <p className="mt-2 flex items-center gap-2 text-xs text-fg-subtle">
+            <Users className="size-3.5" /> {t('Equipo por asignar en el kickoff')}
+          </p>
+        )}
         <div className="mt-4 flex flex-wrap gap-1">
           {p.services.map((s) => (
             <ServiceTag key={s.label} service={s} />

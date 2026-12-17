@@ -5,6 +5,7 @@ import { LOSS_REASONS } from '../../data/history';
 import { SEGMENTS, STAGES, STAGE_BY_ID, TOUCH_LABEL } from '../../data/stages';
 import { cn, formatCurrency, formatDate, formatRelative } from '../../lib/format';
 import { proposalNumber, quoteTotals } from '../../lib/quote';
+import { useStore } from '../../store/AppStore';
 import type { Deal, StageId, TouchType } from '../../types';
 import { Avatar, Button, IconButton, ServiceTag } from '../ui/primitives';
 import { TOUCH_ICON } from './DealCard';
@@ -24,6 +25,7 @@ interface DealDrawerProps {
 
 export function DealDrawer({ deal, onClose, onMove, onUpdate, onLog, onHandoff, onLose, onQuote, onPreview }: DealDrawerProps) {
   const t = useT();
+  const { settings } = useStore();
   const [notes, setNotes] = useState('');
   const [logType, setLogType] = useState<TouchType>('call');
   const [logText, setLogText] = useState('');
@@ -245,7 +247,30 @@ export function DealDrawer({ deal, onClose, onMove, onUpdate, onLog, onHandoff, 
           {/* Detalles */}
           <Section title={t('Detalles')}>
             <dl className="grid grid-cols-[110px_1fr] gap-x-3 gap-y-2.5 text-[13px]">
-              <Meta icon={UserRound} label={t('Responsable')} value={deal.owner} />
+              <dt className="flex items-center gap-2 text-fg-subtle">
+                <UserRound className="size-3.5" />
+                <label htmlFor={`owner-${deal.id}`}>{t('Responsable')}</label>
+              </dt>
+              <dd>
+                <select
+                  id={`owner-${deal.id}`}
+                  value={deal.owner}
+                  onChange={(e) => onUpdate(deal.id, { owner: e.target.value })}
+                  className="h-7 w-full rounded-md border border-line bg-surface-2 px-2 text-[13px] text-fg-muted outline-none focus:border-ink/25"
+                >
+                  {/* El responsable actual sigue visible aunque ya no esté en el equipo */}
+                  {!settings.team.some((m) => m.name === deal.owner) && (
+                    <option value={deal.owner} className="bg-surface-2">
+                      {deal.owner}
+                    </option>
+                  )}
+                  {settings.team.map((m) => (
+                    <option key={m.id} value={m.name} className="bg-surface-2">
+                      {m.name}
+                    </option>
+                  ))}
+                </select>
+              </dd>
               <Meta icon={Tag} label={t('Fuente')} value={t(deal.source)} />
               <Meta icon={Calendar} label={t('Creado')} value={formatDate(deal.createdAt)} />
               {deal.nextStep && <Meta icon={ArrowRight} label={t('Próximo paso')} value={t(deal.nextStep)} />}

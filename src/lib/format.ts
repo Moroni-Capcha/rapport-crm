@@ -1,15 +1,45 @@
+import type { Currency } from '../types';
 import { currentLocale, tr } from './i18n';
 
-const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
-const usdCompact = new Intl.NumberFormat('en-US', {
-  style: 'currency',
-  currency: 'USD',
-  notation: 'compact',
-  maximumFractionDigits: 1,
-});
+/**
+ * Moneda activa a nivel de módulo (igual que el idioma en lib/i18n): la fija el store
+ * con `settings.currency` durante el render, así `formatCurrency` funciona en toda la app
+ * (y fuera de React) sin pasar la moneda por cada componente.
+ */
+let activeCurrency: Currency = 'PEN';
 
-export const formatCurrency = (value: number, compact = false) =>
-  compact ? usdCompact.format(value) : usd.format(value);
+export const currentCurrency = () => activeCurrency;
+/** Cambia la moneda fuera de React (tests, scripts). En la app la fija el store desde Ajustes */
+export const setCurrentCurrency = (currency: Currency) => {
+  activeCurrency = currency;
+};
+
+/** Formato estable por moneda: soles al estilo peruano (S/ 1,234), dólares al estilo EE. UU. ($1,234) */
+const CURRENCY_LOCALE: Record<Currency, string> = { PEN: 'es-PE', USD: 'en-US' };
+
+export const CURRENCY_SYMBOL: Record<Currency, string> = { PEN: 'S/', USD: '$' };
+
+const formatters = new Map<string, Intl.NumberFormat>();
+const formatter = (currency: Currency, compact: boolean) => {
+  const key = `${currency}-${compact}`;
+  let f = formatters.get(key);
+  if (!f) {
+    f = new Intl.NumberFormat(CURRENCY_LOCALE[currency], {
+      style: 'currency',
+      currency,
+      ...(compact ? { notation: 'compact', maximumFractionDigits: 1 } : { maximumFractionDigits: 0 }),
+    });
+    formatters.set(key, f);
+  }
+  return f;
+};
+
+export const formatCurrency = (value: number, compact = false, currency: Currency = activeCurrency) =>
+  formatter(currency, compact).format(value);
+
+/** Tarifa por hora con el símbolo de la moneda: "S/ 50/h" · "$50/h" */
+export const formatRate = (rate: number, currency: Currency = activeCurrency) =>
+  currency === 'PEN' ? `${CURRENCY_SYMBOL.PEN} ${rate}/h` : `${CURRENCY_SYMBOL.USD}${rate}/h`;
 
 const DAY = 86_400_000;
 

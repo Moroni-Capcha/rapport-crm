@@ -1,8 +1,9 @@
 import { FileText, Plus, Trash2, X } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import { cn, formatCurrency } from '../../lib/format';
+import { cn, formatCurrency, formatRate } from '../../lib/format';
 import { useT } from '../../lib/i18n';
-import { emptyQuote, itemsFromTemplate, newItem, proposalNumber, quoteTotals, RATE_CARD, ROLE_LABEL, ROLES, TAX_RATE, TEMPLATES } from '../../lib/quote';
+import { emptyQuote, itemsFromTemplate, newItem, proposalNumber, quoteTotals, ROLE_LABEL, ROLES, TAX_RATE, TEMPLATES } from '../../lib/quote';
+import { useStore } from '../../store/AppStore';
 import type { TemplateId } from '../../lib/quote';
 import type { Deal, Quote, QuoteItem, QuoteRole } from '../../types';
 import { Button, IconButton, Switch } from '../ui/primitives';
@@ -20,8 +21,10 @@ const numberCls =
 
 export function QuoteBuilder({ deal, onClose, onSave, onPreview }: QuoteBuilderProps) {
   const t = useT();
-  const [draft, setDraft] = useState<Quote>(() => deal.quote ?? emptyQuote());
-  const totals = useMemo(() => quoteTotals(draft), [draft]);
+  const { settings } = useStore();
+  const { rateCard, paymentPlan } = settings;
+  const [draft, setDraft] = useState<Quote>(() => deal.quote ?? emptyQuote(settings.defaultIncludeTax));
+  const totals = useMemo(() => quoteTotals(draft, paymentPlan), [draft, paymentPlan]);
   const nextVersion = (deal.quote?.version ?? 0) + 1;
 
   useEffect(() => {
@@ -33,8 +36,8 @@ export function QuoteBuilder({ deal, onClose, onSave, onPreview }: QuoteBuilderP
   const setItem = (id: string, patch: Partial<QuoteItem>) =>
     setDraft((q) => ({ ...q, items: q.items.map((i) => (i.id === id ? { ...i, ...patch } : i)) }));
   const removeItem = (id: string) => setDraft((q) => ({ ...q, items: q.items.filter((i) => i.id !== id) }));
-  const addItem = () => setDraft((q) => ({ ...q, items: [...q.items, newItem()] }));
-  const applyTemplate = (id: TemplateId) => setDraft((q) => ({ ...q, items: itemsFromTemplate(id) }));
+  const addItem = () => setDraft((q) => ({ ...q, items: [...q.items, newItem(undefined, undefined, undefined, rateCard)] }));
+  const applyTemplate = (id: TemplateId) => setDraft((q) => ({ ...q, items: itemsFromTemplate(id, undefined, rateCard) }));
 
   const finalQuote = (): Quote => ({ ...draft, items: draft.items.filter((i) => i.hours > 0), version: nextVersion, updatedAt: new Date().toISOString() });
 
@@ -104,7 +107,7 @@ export function QuoteBuilder({ deal, onClose, onSave, onPreview }: QuoteBuilderP
                           value={item.role}
                           onChange={(e) => {
                             const role = e.target.value as QuoteRole;
-                            setItem(item.id, { role, rate: RATE_CARD[role] });
+                            setItem(item.id, { role, rate: rateCard[role] });
                           }}
                           className="h-8 w-full rounded-md border border-line bg-surface-2 px-2 text-[13px] text-fg outline-none focus:border-ink/25"
                         >
@@ -173,7 +176,7 @@ export function QuoteBuilder({ deal, onClose, onSave, onPreview }: QuoteBuilderP
             </button>
 
             <p className="mt-4 text-[11.5px] text-fg-subtle">
-              {t('Tarifario')}: {ROLES.map((r) => `${t(ROLE_LABEL[r])} $${RATE_CARD[r]}/h`).join(' · ')}
+              {t('Tarifario')}: {ROLES.map((r) => `${t(ROLE_LABEL[r])} ${formatRate(rateCard[r])}`).join(' · ')}
             </p>
 
             <label className="mt-5 flex flex-col gap-1.5">

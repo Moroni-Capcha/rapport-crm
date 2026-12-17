@@ -3,10 +3,11 @@ import type { ReactNode } from 'react';
 import { SEED_DEALS } from '../data/deals';
 import { SEED_EVENTS } from '../data/events';
 import { HISTORY } from '../data/history';
-import { PHASES, projectFromDeal, SEED_PROJECTS } from '../data/projects';
+import { DEFAULT_PAYMENT_PLAN, PHASES, projectFromDeal, SEED_PROJECTS } from '../data/projects';
 import { STAGES, STAGE_BY_ID } from '../data/stages';
-import { daysSince, uid } from '../lib/format';
-import type { Activity, CalendarEvent, ClosedDeal, Deal, MilestoneStatus, Project, StageId } from '../types';
+import { daysSince, setCurrentCurrency, uid } from '../lib/format';
+import { isValidPaymentPlan, RATE_CARD, ROLES } from '../lib/quote';
+import type { Activity, CalendarEvent, ClosedDeal, Deal, MilestoneStatus, Project, Settings, StageId } from '../types';
 
 /**
  * Store global de la demo (Context + useReducer, sin dependencias).
@@ -21,23 +22,117 @@ export interface State {
   events: CalendarEvent[];
   /** Deals marcados como perdidos durante la demo (se suman al historial en Growth/Overview/Customers) */
   lost: ClosedDeal[];
+  /** Ajustes de la agencia (perfil, empresa, moneda, tarifario, plan de pagos, equipo) */
+  settings: Settings;
 }
 
-const STORAGE_KEY = 'rapport-state-v2';
+export const STORAGE_KEY = 'rapport-state-v3';
+/** Clave anterior (sin `settings`): se migra al cargar */
+export const LEGACY_STORAGE_KEY = 'rapport-state-v2';
 
-export const seedState = (): State => ({ deals: SEED_DEALS, projects: SEED_PROJECTS, events: SEED_EVENTS, lost: [] });
+/** Ajustes por defecto: los valores que antes estaban fijos en el código */
+export const defaultSettings = (): Settings => ({
+  profile: { name: 'Andrea Paz', role: 'Head of Sales' },
+  company: { name: 'DigiHME', ruc: '', address: '', email: '', phone: '', web: '', logo: '' },
+  currency: 'PEN',
+  rateCard: { ...RATE_CARD },
+  paymentPlan: [...DEFAULT_PAYMENT_PLAN],
+  defaultIncludeTax: false,
+  team: [
+    { id: 'tm-1', name: 'Andrea Paz', role: 'Head of Sales' },
+    { id: 'tm-2', name: 'Diego Salas', role: 'Account Manager' },
+    { id: 'tm-3', name: 'Lucía Ferré', role: 'Account Manager' },
+    { id: 'tm-4', name: 'Camila Ruiz', role: 'Tech Lead' },
+    { id: 'tm-5', name: 'Joaquín Mora', role: 'Frontend Developer' },
+    { id: 'tm-6', name: 'Elena Paredes', role: 'DevOps Engineer' },
+    { id: 'tm-7', name: 'Bruno Céspedes', role: 'Backend Developer' },
+    { id: 'tm-8', name: 'Valentina Soto', role: 'UI/UX Designer' },
+    { id: 'tm-9', name: 'Renzo Abad', role: 'QA Engineer' },
+  ],
+});
 
-/** Estado guardado en el navegador; si no hay (o está corrupto) se usan los datos de ejemplo */
-function loadState(): State {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return seedState();
-    const parsed = JSON.parse(raw) as Partial<State>;
-    if (!Array.isArray(parsed.deals) || !Array.isArray(parsed.projects) || !Array.isArray(parsed.events)) return seedState();
-    return { deals: parsed.deals, projects: parsed.projects, events: parsed.events, lost: parsed.lost ?? [] };
-  } catch {
-    return seedState();
+export const seedState = (): State => ({ deals: SEED_DEALS, projects: SEED_PROJECTS, events: SEED_EVENTS, lost: [], settings: defaultSettings() });
+
+export type SettingsError = 'profile' | 'company' | 'rateCard' | 'paymentPlan' | 'team';
+
+/** Reglas de los ajustes; el reducer rechaza cualquier cambio que deje alguna sin cumplir */
+export function validateSettings(s: Settings): SettingsError[] {
+  const errors: SettingsError[] = [];
+  if (!s.profile.name.trim()) errors.push('profile');
+  if (!s.company.name.trim()) errors.push('company');
+  if (!ROLES.every((r) => Number.isFinite(s.rateCard[r]) && s.rateCard[r] >= 0)) errors.push('rateCard');
+  if (!isValidPaymentPlan(s.paymentPlan)) errors.push('paymentPlan');
+  if (s.team.some((m) => !m.name.trim())) errors.push('team');
+  return errors;
+}
+
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+const str = (v: unknown, fallback: string) => (typeof v === 'string' ? v : fallback);
+
+/** Ajustes guardados → ajustes completos: cada campo faltante o inválido vuelve a su valor por defecto */
+export function normalizeSettings(raw: unknown): Settings {
+  const d = defaultSettings();
+  if (!isRecord(raw)) return d;
+  const profile = isRecord(raw.profile) ? raw.profile : {};
+  const company = isRecord(raw.company) ? raw.company : {};
+  const rates = isRecord(raw.rateCard) ? raw.rateCard : {};
+  const plan = Array.isArray(raw.paymentPlan) && raw.paymentPlan.every((p): p is number => typeof p === 'number') ? raw.paymentPlan : null;
+  const team = Array.isArray(raw.team)
+    ? raw.team.filter(isRecord).map((m, i) => ({ id: str(m.id, `tm-${i + 1}`), name: str(m.name, ''), role: str(m.role, '') }))
+    : d.team;
+  return {
+    profile: { name: str(profile.name, d.profile.name), role: str(profile.role, d.profile.role) },
+    company: {
+      name: str(company.name, d.company.name),
+      ruc: str(company.ruc, ''),
+      address: str(company.address, ''),
+      email: str(company.email, ''),
+      phone: str(company.phone, ''),
+      web: str(company.web, ''),
+      logo: str(company.logo, ''),
+    },
+    currency: raw.currency === 'USD' || raw.currency === 'PEN' ? raw.currency : d.currency,
+    rateCard: Object.fromEntries(
+      ROLES.map((r) => {
+        const v = rates[r];
+        return [r, typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : d.rateCard[r]];
+      }),
+    ) as Settings['rateCard'],
+    paymentPlan: plan && isValidPaymentPlan(plan) ? [...plan] : d.paymentPlan,
+    defaultIncludeTax: typeof raw.defaultIncludeTax === 'boolean' ? raw.defaultIncludeTax : d.defaultIncludeTax,
+    team: team.filter((m) => m.name.trim()),
+  };
+}
+
+/**
+ * Estado guardado (v3, o v2 sin ajustes) → estado de la app. Devuelve null si no sirve.
+ * La migración v2 → v3 conserva deals, proyectos, eventos y perdidos y añade los ajustes por defecto.
+ */
+export function migrateState(parsed: unknown): State | null {
+  if (!isRecord(parsed)) return null;
+  const { deals, projects, events, lost } = parsed;
+  if (!Array.isArray(deals) || !Array.isArray(projects) || !Array.isArray(events)) return null;
+  return {
+    deals: deals as Deal[],
+    projects: projects as Project[],
+    events: events as CalendarEvent[],
+    lost: Array.isArray(lost) ? (lost as ClosedDeal[]) : [],
+    settings: normalizeSettings(parsed.settings),
+  };
+}
+
+/** Estado guardado en el navegador (v3; si no hay, migra el v2); si no hay o está corrupto, datos de ejemplo */
+export function loadState(storage: Pick<Storage, 'getItem'> = localStorage): State {
+  for (const key of [STORAGE_KEY, LEGACY_STORAGE_KEY]) {
+    try {
+      const raw = storage.getItem(key);
+      if (!raw) continue;
+      return migrateState(JSON.parse(raw)) ?? seedState();
+    } catch {
+      return seedState();
+    }
   }
+  return seedState();
 }
 
 /** Siguiente número de factura correlativo a partir de las ya emitidas */
@@ -60,6 +155,7 @@ export type Action =
   | { type: 'deal/lose'; id: string; closed: ClosedDeal }
   | { type: 'milestone/status'; projectId: string; milestoneId: string; status: MilestoneStatus; at: string }
   | { type: 'event/add'; event: CalendarEvent }
+  | { type: 'settings/update'; patch: Partial<Settings> }
   | { type: 'reset' };
 
 /** Reducer puro: toda la lógica de negocio del store, testeable sin React */
@@ -154,15 +250,31 @@ export function reducer(state: State, action: Action): State {
     }
     case 'event/add':
       return { ...state, events: [...state.events, action.event] };
+    case 'settings/update': {
+      const settings = { ...state.settings, ...action.patch };
+      // Cambio inválido (p. ej. plan de pagos que no suma 100): se ignora y el estado no cambia
+      if (validateSettings(settings).length) return state;
+      return { ...state, settings };
+    }
     case 'reset':
-      return seedState();
+      // Restablece los datos de la demo; los ajustes de la agencia se conservan
+      return { ...seedState(), settings: state.settings };
     default:
       return state;
   }
 }
 
 function useStoreValue() {
-  const [state, dispatch] = useReducer(reducer, undefined, loadState);
+  const [state, dispatch] = useReducer(reducer, undefined, () => {
+    try {
+      return loadState();
+    } catch {
+      return seedState(); // storage bloqueado
+    }
+  });
+  // Se fija durante el render para que los montos de este render ya salgan en la moneda elegida
+  setCurrentCurrency(state.settings.currency);
+  const { paymentPlan } = state.settings;
 
   // Persistencia: los cambios sobreviven a una recarga
   useEffect(() => {
@@ -193,7 +305,7 @@ function useStoreValue() {
   /** Crea el proyecto (con sus hitos de pago) a partir de un deal ganado. Devuelve el id del proyecto. */
   const handoffDeal = useCallback((deal: Deal) => {
     if (deal.projectId) return deal.projectId;
-    const project = projectFromDeal(deal);
+    const project = projectFromDeal(deal, paymentPlan);
     dispatch({
       type: 'deal/handoff',
       dealId: deal.id,
@@ -201,7 +313,7 @@ function useStoreValue() {
       activity: { id: uid(), type: 'note', text: `Proyecto creado en Projects: ${project.name}`, at: new Date().toISOString() },
     });
     return project.id;
-  }, []);
+  }, [paymentPlan]);
 
   const updateProject = useCallback((id: string, patch: Partial<Project>) => dispatch({ type: 'project/update', id, patch }), []);
 
@@ -222,6 +334,16 @@ function useStoreValue() {
   );
 
   const addEvent = useCallback((event: CalendarEvent) => dispatch({ type: 'event/add', event }), []);
+
+  /** Guarda ajustes; devuelve los errores (si hay, no se guarda nada) */
+  const updateSettings = useCallback(
+    (patch: Partial<Settings>) => {
+      const errors = validateSettings({ ...state.settings, ...patch });
+      if (!errors.length) dispatch({ type: 'settings/update', patch });
+      return errors;
+    },
+    [state.settings],
+  );
 
   /** Saca el deal del pipeline y lo registra como perdido con su motivo */
   const loseDeal = useCallback((deal: Deal, reason: string) => {
@@ -260,9 +382,9 @@ function useStoreValue() {
       ...state,
       /** Historial completo: datos de ejemplo + deals perdidos en esta demo */
       history: [...state.lost, ...HISTORY],
-      moveDeal, reorderDeal, addDeal, updateDeal, logActivity, handoffDeal, updateProject, advancePhase, setMilestoneStatus, addEvent, loseDeal, resetDemo,
+      moveDeal, reorderDeal, addDeal, updateDeal, logActivity, handoffDeal, updateProject, advancePhase, setMilestoneStatus, addEvent, loseDeal, resetDemo, updateSettings,
     }),
-    [state, moveDeal, reorderDeal, addDeal, updateDeal, logActivity, handoffDeal, updateProject, advancePhase, setMilestoneStatus, addEvent, loseDeal, resetDemo],
+    [state, moveDeal, reorderDeal, addDeal, updateDeal, logActivity, handoffDeal, updateProject, advancePhase, setMilestoneStatus, addEvent, loseDeal, resetDemo, updateSettings],
   );
 }
 

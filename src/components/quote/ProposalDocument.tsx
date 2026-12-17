@@ -1,9 +1,10 @@
 import { Handshake, Printer, X } from 'lucide-react';
 import { useEffect } from 'react';
 import { createPortal } from 'react-dom';
-import { formatCurrency, formatDate } from '../../lib/format';
+import { formatCurrency, formatDate, formatRate } from '../../lib/format';
 import { useT } from '../../lib/i18n';
 import { proposalNumber, quoteTotals, ROLE_LABEL, TAX_RATE } from '../../lib/quote';
+import { useStore } from '../../store/AppStore';
 import type { Deal, Quote } from '../../types';
 import { Button } from '../ui/primitives';
 
@@ -14,7 +15,10 @@ import { Button } from '../ui/primitives';
  */
 export function ProposalDocument({ deal, quote, onClose }: { deal: Deal; quote: Quote; onClose: () => void }) {
   const t = useT();
-  const totals = quoteTotals(quote);
+  const { settings } = useStore();
+  const { company } = settings;
+  const totals = quoteTotals(quote, settings.paymentPlan);
+  const companyLines = [company.ruc && `RUC ${company.ruc}`, company.address, company.email, company.phone, company.web].filter(Boolean);
   const issued = quote.updatedAt;
   const validUntil = new Date(new Date(issued).getTime() + quote.validDays * 86_400_000).toISOString();
 
@@ -46,11 +50,22 @@ export function ProposalDocument({ deal, quote, onClose }: { deal: Deal; quote: 
       >
         {/* Encabezado */}
         <header className="flex flex-wrap items-start justify-between gap-6 border-b border-black/10 pb-8">
-          <div className="flex items-center gap-2.5">
-            <span className="flex size-9 items-center justify-center rounded-lg bg-[#1b1c21] text-white">
-              <Handshake className="size-[18px]" strokeWidth={1.75} />
-            </span>
-            <span className="text-lg font-semibold tracking-tight">Rapport</span>
+          <div className="flex items-start gap-3">
+            {company.logo ? (
+              <img src={company.logo} alt={t('Logo de {name}', { name: company.name })} className="max-h-14 max-w-[140px] object-contain" />
+            ) : (
+              <span className="flex size-9 items-center justify-center rounded-lg bg-[#1b1c21] text-white">
+                <Handshake className="size-[18px]" strokeWidth={1.75} />
+              </span>
+            )}
+            <div>
+              <p className="text-lg font-semibold tracking-tight">{company.name}</p>
+              {companyLines.map((line) => (
+                <p key={line} className="text-xs text-black/55">
+                  {line}
+                </p>
+              ))}
+            </div>
           </div>
           <dl className="grid grid-cols-[auto_auto] gap-x-4 gap-y-0.5 text-right text-xs text-black/55">
             <dt>{t('Propuesta')}</dt>
@@ -100,7 +115,7 @@ export function ProposalDocument({ deal, quote, onClose }: { deal: Deal; quote: 
                     <span className="text-xs text-black/50">{t(ROLE_LABEL[i.role])}</span>
                   </td>
                   <td className="tabular py-2.5 pr-3 text-right">{i.hours}</td>
-                  <td className="tabular py-2.5 pr-3 text-right text-black/65">${i.rate}/h</td>
+                  <td className="tabular py-2.5 pr-3 text-right text-black/65">{formatRate(i.rate)}</td>
                   <td className="tabular py-2.5 text-right">{formatCurrency(i.hours * i.rate)}</td>
                 </tr>
               ))}
@@ -116,7 +131,7 @@ export function ProposalDocument({ deal, quote, onClose }: { deal: Deal; quote: 
               <dt>{t('Total')}</dt>
               <dd className="tabular">{formatCurrency(totals.total)}</dd>
             </div>
-            {!quote.includeTax && <p className="text-right text-[11px] text-black/45">{t('Montos en USD, sin impuestos.')}</p>}
+            {!quote.includeTax && <p className="text-right text-[11px] text-black/45">{t('Montos en {c}, sin impuestos.', { c: settings.currency })}</p>}
           </dl>
         </section>
 
@@ -145,7 +160,7 @@ export function ProposalDocument({ deal, quote, onClose }: { deal: Deal; quote: 
         {/* Firmas */}
         <section className="mt-16 grid gap-10 sm:grid-cols-2">
           {[
-            [deal.owner, 'Rapport'],
+            [deal.owner, company.name],
             [deal.contact.name, deal.company],
           ].map(([name, org]) => (
             <div key={name}>

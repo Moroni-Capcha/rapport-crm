@@ -16,19 +16,33 @@ export const HEALTH_META: Record<Health, { label: string; dot: string; text: str
   delayed: { label: 'Atrasado', dot: 'bg-danger', text: 'text-danger' },
 };
 
-/** Esquema de pagos estándar de la agencia: 30% anticipo · 40% beta · 30% cierre */
-export const PAYMENT_PLAN = [
-  { label: 'Anticipo', pct: 30 },
-  { label: 'Entrega beta', pct: 40 },
-  { label: 'Cierre y lanzamiento', pct: 30 },
-];
+/** Esquema de pagos por defecto de la agencia: 30% anticipo · 40% beta · 30% cierre (editable en Ajustes) */
+export const DEFAULT_PAYMENT_PLAN: readonly number[] = [30, 40, 30];
+
+/**
+ * Nombre de cada hito según cuántos tenga el plan:
+ * 1 → pago único · 3 → anticipo / beta / cierre · otros → anticipo, "Hito n"…, cierre.
+ */
+export function paymentLabels(count: number): string[] {
+  if (count === 1) return ['Pago único'];
+  if (count === 3) return ['Anticipo', 'Entrega beta', 'Cierre y lanzamiento'];
+  return Array.from({ length: count }, (_, i) => (i === 0 ? 'Anticipo' : i === count - 1 ? 'Cierre y lanzamiento' : `Hito ${i + 1}`));
+}
+
+/** Plan de pagos (porcentajes) con el nombre de cada hito */
+export const paymentSchedule = (plan: readonly number[]) => {
+  const labels = paymentLabels(plan.length);
+  return plan.map((pct, i) => ({ label: labels[i]!, pct }));
+};
+
+const DEFAULT_SCHEDULE = paymentSchedule(DEFAULT_PAYMENT_PLAN);
 
 let invoiceSeq = 1180;
 const seedInvoiceNumber = () => `F001-${++invoiceSeq}`;
 
 /** Crea los 3 hitos. `due` en días relativos a hoy (negativo = pasado). */
 function milestones(value: number, due: [number, number, number], states: [MilestoneStatus, MilestoneStatus, MilestoneStatus]): Milestone[] {
-  return PAYMENT_PLAN.map((p, i) => {
+  return DEFAULT_SCHEDULE.map((p, i) => {
     const status = states[i]!;
     const dueAt = due[i]! < 0 ? daysAgo(-due[i]!) : daysFromNow(due[i]!);
     return {
@@ -89,8 +103,12 @@ export const SEED_PROJECTS: Project[] = [
   },
 ];
 
-/** Convierte un deal ganado en proyecto (lo usa "Pasar a Projects") */
-export function projectFromDeal(deal: Deal): Project {
+/** Día de vencimiento del hito i de n: anticipo a 7 días, cierre en la entrega y los intermedios repartidos hasta el 60 % */
+const milestoneDay = (i: number, n: number, days: number) =>
+  i === 0 ? 7 : i === n - 1 ? days : Math.round((days * 0.6 * i) / (n - 2));
+
+/** Convierte un deal ganado en proyecto (lo usa "Pasar a Projects") con el plan de pagos de Ajustes */
+export function projectFromDeal(deal: Deal, plan: readonly number[] = DEFAULT_PAYMENT_PLAN): Project {
   const weeks = Math.max(8, Math.round(deal.value / 9_000));
   const days = weeks * 7;
   return {
@@ -110,12 +128,12 @@ export function projectFromDeal(deal: Deal): Project {
     hoursUsed: 0,
     hoursBudget: Math.round(deal.value / 75),
     sprint: 0,
-    milestones: PAYMENT_PLAN.map((p, i) => ({
+    milestones: paymentSchedule(plan).map((p, i, all) => ({
       id: uid(),
       label: p.label,
       pct: p.pct,
       amount: Math.round((deal.value * p.pct) / 100),
-      dueAt: daysFromNow([7, Math.round(days * 0.6), days][i]!),
+      dueAt: daysFromNow(milestoneDay(i, all.length, days)),
       status: i === 0 ? 'draft' : 'pending',
     })),
     isNew: true,

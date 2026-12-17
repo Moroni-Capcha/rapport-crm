@@ -3,7 +3,7 @@ import { useMemo, useState } from 'react';
 import { BarChart, ChartLegend } from '../components/charts/BarChart';
 import { Avatar, Button } from '../components/ui/primitives';
 import { Kpi, Page, PageHeader, Panel, Segmented, StatusPill, Td, Th } from '../components/ui/page';
-import { PAYMENT_PLAN } from '../data/projects';
+import { paymentSchedule } from '../data/projects';
 import { daysUntil, formatCurrency, formatShortDate, lastMonths, monthKey, monthLabel } from '../lib/format';
 import { useStore } from '../store/AppStore';
 import { INVOICE_META, invoicesOf } from '../store/selectors';
@@ -15,7 +15,8 @@ type Filter = 'all' | InvoiceStatus;
 const ORDER: InvoiceStatus[] = ['overdue', 'sent', 'draft', 'pending', 'paid'];
 
 export function FinanceView({ navigate, notify }: ViewProps) {
-  const { projects, deals, setMilestoneStatus } = useStore();
+  const { projects, deals, setMilestoneStatus, settings } = useStore();
+  const plan = settings.paymentPlan;
   const t = useT();
   const [filter, setFilter] = useState<Filter>('all');
 
@@ -34,7 +35,7 @@ export function FinanceView({ navigate, notify }: ViewProps) {
   }, [invoices]);
 
   // Flujo de caja: hitos por cobrar según su fecha (vencidos cuentan este mes)
-  // + estimado del pipeline ponderado, repartido 30/40/30 a 1, 3 y 5 meses.
+  // + estimado del pipeline ponderado, repartido según el plan de pagos de Ajustes (un hito cada 2 meses).
   const cashflow = useMemo(() => {
     const months = lastMonths(6, 5); // mes actual + 5 siguientes
     const current = months[0]!;
@@ -45,13 +46,13 @@ export function FinanceView({ navigate, notify }: ViewProps) {
       if (key in due) due[key]! += i.amount;
     }
     const forecast = Object.fromEntries(months.map((m) => [m, 0])) as Record<string, number>;
-    // Mes estimado de firma según la etapa; luego anticipo → +2 meses beta → +4 meses cierre
+    // Mes estimado de firma según la etapa; luego anticipo → +2 meses siguiente hito → +4 meses…
     const closeIn: Record<string, number> = { leads: 3, discovery: 2, proposal: 1, negotiation: 0 };
     for (const d of deals.filter((x) => x.stage !== 'kickoff')) {
       const weighted = (d.value * d.probability) / 100;
-      [0, 2, 4].forEach((after, idx) => {
-        const key = months[closeIn[d.stage]! + after];
-        if (key) forecast[key]! += (weighted * PAYMENT_PLAN[idx]!.pct) / 100;
+      plan.forEach((pct, idx) => {
+        const key = months[closeIn[d.stage]! + idx * 2];
+        if (key) forecast[key]! += (weighted * pct) / 100;
       });
     }
     return months.map((m, i) => ({
@@ -62,7 +63,7 @@ export function FinanceView({ navigate, notify }: ViewProps) {
       highlight: i === 0,
       projected: i > 0,
     }));
-  }, [invoices, deals, t]);
+  }, [invoices, deals, plan, t]);
 
   const byProject = useMemo(
     () =>
@@ -121,7 +122,7 @@ export function FinanceView({ navigate, notify }: ViewProps) {
             lineLabel={t('Pipeline ponderado')}
           />
           <p className="mt-2 text-[11.5px] text-fg-subtle">
-            {t('Meses futuros con trama = proyección. El estimado reparte cada deal abierto ({plan}) desde su mes probable de firma, ponderado por probabilidad.', { plan: PAYMENT_PLAN.map((p) => `${p.pct}%`).join(' / ') })}
+            {t('Meses futuros con trama = proyección. El estimado reparte cada deal abierto ({plan}) desde su mes probable de firma, ponderado por probabilidad.', { plan: plan.map((p) => `${p}%`).join(' / ') })}
           </p>
         </Panel>
 
@@ -155,7 +156,7 @@ export function FinanceView({ navigate, notify }: ViewProps) {
         <header className="flex flex-wrap items-center justify-between gap-3 px-5 pb-3 pt-4">
           <div>
             <h2 className="text-[13.5px] font-semibold text-fg">{t('Facturas e hitos')}</h2>
-            <p className="mt-0.5 text-xs text-fg-subtle">{t('Esquema por proyecto:')} {PAYMENT_PLAN.map((p) => `${p.pct}% ${t(p.label).toLowerCase()}`).join(' · ')}</p>
+            <p className="mt-0.5 text-xs text-fg-subtle">{t('Esquema por proyecto:')} {paymentSchedule(plan).map((p) => `${p.pct}% ${t(p.label).toLowerCase()}`).join(' · ')}</p>
           </div>
           <Segmented<Filter>
             label={t('Filtrar facturas')}

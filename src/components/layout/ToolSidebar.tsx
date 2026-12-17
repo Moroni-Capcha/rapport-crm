@@ -2,31 +2,27 @@ import { Bell, HelpCircle, PanelLeftClose, PanelLeftOpen, Search, Settings, User
 import type { LucideIcon } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { cn } from '../../lib/format';
-import type { Theme } from '../../lib/theme';
 import type { Alert } from '../../store/useAlerts';
 import { ALERT_ICON } from './alertIcons';
-import type { BoardSettings } from '../../types';
-import { Kbd, Switch } from '../ui/primitives';
-import { useLang, useT } from '../../lib/i18n';
+import { Kbd } from '../ui/primitives';
+import { useT } from '../../lib/i18n';
 
-type Panel = 'notifications' | 'settings' | 'help' | null;
+type Panel = 'notifications' | 'help' | null;
 
 interface ToolSidebarProps {
   expanded: boolean;
   onToggle: () => void;
   onSearch: () => void;
   onNewLead: () => void;
-  settings: BoardSettings;
-  onSettings: (s: BoardSettings) => void;
-  theme: Theme;
-  onToggleTheme: () => void;
+  /** Abre la vista de Ajustes */
+  onOpenSettings: () => void;
+  settingsActive: boolean;
   alerts: Alert[];
   onOpenAlert: (alert: Alert) => void;
 }
 
-export function ToolSidebar({ expanded, onToggle, onSearch, onNewLead, settings, onSettings, theme, onToggleTheme, alerts, onOpenAlert }: ToolSidebarProps) {
+export function ToolSidebar({ expanded, onToggle, onSearch, onNewLead, onOpenSettings, settingsActive, alerts, onOpenAlert }: ToolSidebarProps) {
   const t = useT();
-  const { lang, toggle: toggleLang } = useLang();
   const [panel, setPanel] = useState<Panel>(null);
   // Ids de alertas ya vistas: una alerta nueva vuelve a encender el punto
   const [seen, setSeen] = useState<Set<string>>(new Set());
@@ -77,7 +73,16 @@ export function ToolSidebar({ expanded, onToggle, onSearch, onNewLead, settings,
       <div className="mx-2 my-2 h-px bg-line" />
 
       <div className="flex flex-col gap-1">
-        <RailItem icon={Settings} label={t('Ajustes del tablero')} expanded={expanded} active={panel === 'settings'} onClick={() => toggle('settings')} />
+        <RailItem
+          icon={Settings}
+          label={t('Ajustes')}
+          expanded={expanded}
+          active={settingsActive}
+          onClick={() => {
+            setPanel(null);
+            onOpenSettings();
+          }}
+        />
         <RailItem icon={HelpCircle} label={t('Ayuda y atajos')} expanded={expanded} active={panel === 'help'} onClick={() => toggle('help')} />
       </div>
 
@@ -123,19 +128,6 @@ export function ToolSidebar({ expanded, onToggle, onSearch, onNewLead, settings,
                   );
                 })}
               </div>
-            </>
-          )}
-          {panel === 'settings' && (
-            <>
-              <PopoverTitle>{t('Ajustes')}</PopoverTitle>
-              <Switch label={t('Modo claro')} checked={theme === 'light'} onChange={onToggleTheme} />
-              <Switch label="English" checked={lang === 'en'} onChange={toggleLang} />
-              <Switch
-                label={t('Mostrar probabilidad')}
-                checked={settings.showProbability}
-                onChange={(v) => onSettings({ ...settings, showProbability: v })}
-              />
-              <Switch label={t('Tarjetas compactas')} checked={settings.compact} onChange={(v) => onSettings({ ...settings, compact: v })} />
             </>
           )}
           {panel === 'help' && (

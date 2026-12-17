@@ -2,7 +2,8 @@ import { X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { SEGMENTS, SERVICES, STAGES, STAGE_BY_ID } from '../../data/stages';
-import { cn, uid } from '../../lib/format';
+import { cn, currentCurrency, uid } from '../../lib/format';
+import { useStore } from '../../store/AppStore';
 import type { Deal, Priority, Segment, Service, StageId } from '../../types';
 import { Button, IconButton, ServiceTag } from '../ui/primitives';
 import { useT } from '../../lib/i18n';
@@ -28,7 +29,12 @@ const EMPTY = {
 
 export function NewLeadModal({ open, initialStage, onClose, onCreate }: NewLeadModalProps) {
   const t = useT();
+  const { settings } = useStore();
+  const me = settings.profile.name;
+  // Responsables posibles: el equipo de Ajustes (y yo, aunque no esté en la lista)
+  const owners = settings.team.some((m) => m.name === me) ? settings.team.map((m) => m.name) : [me, ...settings.team.map((m) => m.name)];
   const [form, setForm] = useState(EMPTY);
+  const [owner, setOwner] = useState(me);
   const [stage, setStage] = useState<StageId>(initialStage);
   const [services, setServices] = useState<Service[]>([]);
   const [segments, setSegments] = useState<Segment[]>([]);
@@ -37,6 +43,7 @@ export function NewLeadModal({ open, initialStage, onClose, onCreate }: NewLeadM
   useEffect(() => {
     if (!open) return;
     setForm(EMPTY);
+    setOwner(me);
     setServices([]);
     setSegments([]);
     setStage(initialStage);
@@ -44,7 +51,7 @@ export function NewLeadModal({ open, initialStage, onClose, onCreate }: NewLeadM
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [open, initialStage, onClose]);
+  }, [open, initialStage, onClose, me]);
 
   if (!open) return null;
 
@@ -68,7 +75,7 @@ export function NewLeadModal({ open, initialStage, onClose, onCreate }: NewLeadM
       segments: segments.length ? segments : ['smb'],
       stage,
       priority: form.priority,
-      owner: 'Andrea Paz',
+      owner,
       source: 'Manual',
       notes: '',
       createdAt: now,
@@ -100,7 +107,7 @@ export function NewLeadModal({ open, initialStage, onClose, onCreate }: NewLeadM
           <Field label={t('Empresa *')}>
             <input ref={firstField} value={form.company} onChange={set('company')} placeholder={t('Ej. Kumo Coffee')} className={inputCls} />
           </Field>
-          <Field label={t('Valor estimado (USD) *')}>
+          <Field label={t('Valor estimado ({c}) *', { c: currentCurrency() })}>
             <input
               value={form.value}
               onChange={set('value')}
@@ -129,6 +136,15 @@ export function NewLeadModal({ open, initialStage, onClose, onCreate }: NewLeadM
               {STAGES.map((s) => (
                 <option key={s.id} value={s.id} className="bg-surface-2">
                   {t(s.name)}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field label={t('Responsable')} full>
+            <select value={owner} onChange={(e) => setOwner(e.target.value)} className={inputCls}>
+              {owners.map((name) => (
+                <option key={name} value={name} className="bg-surface-2">
+                  {name}
                 </option>
               ))}
             </select>

@@ -19,6 +19,7 @@ import { OverviewView } from './views/OverviewView';
 import { PipelineView } from './views/PipelineView';
 import { ProjectsView } from './views/ProjectsView';
 import { ScheduleView } from './views/ScheduleView';
+import { SettingsView } from './views/SettingsView';
 import type { Focus, Navigate } from './views/types';
 import { useT } from './lib/i18n';
 
@@ -31,6 +32,8 @@ export default function App() {
   const t = useT();
 
   const [tab, setTab] = useState<NavTab>('Pipeline');
+  // Ajustes no es una pestaña del menú: se abre desde la barra lateral o el menú de perfil
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [focus, setFocus] = useState<Focus | null>(null);
   const [query, setQuery] = useState('');
   const [newLead, setNewLead] = useState<{ open: boolean; stage: StageId }>({ open: false, stage: 'leads' });
@@ -41,6 +44,7 @@ export default function App() {
 
   // Navegación entre módulos con "foco" opcional (abrir un deal, proyecto o cliente)
   const navigate = useCallback<Navigate>((next, f) => {
+    setSettingsOpen(false);
     setTab(next);
     setFocus(f ? { ...f, nonce: Date.now() } : null);
   }, []);
@@ -50,7 +54,13 @@ export default function App() {
   // La búsqueda rápida del top nav filtra el pipeline
   const handleQuery = useCallback((q: string) => {
     setQuery(q);
+    setSettingsOpen(false);
     setTab('Pipeline');
+  }, []);
+
+  const openSettings = useCallback(() => {
+    setSettingsOpen(true);
+    setFocus(null);
   }, []);
 
   const notify = useCallback((m: string) => setToast(m), []);
@@ -59,6 +69,7 @@ export default function App() {
   const closeNewLead = useCallback(() => setNewLead((s) => ({ ...s, open: false })), []);
 
   const focusSearch = useCallback(() => {
+    setSettingsOpen(false);
     setTab('Pipeline');
     requestAnimationFrame(() => searchRef.current?.focus());
   }, []);
@@ -83,6 +94,7 @@ export default function App() {
   const handleCreate = (deal: Deal) => {
     addDeal(deal);
     closeNewLead();
+    setSettingsOpen(false);
     setTab('Pipeline');
     setToast(t('Lead creado: {name}', { name: deal.company }));
   };
@@ -122,7 +134,7 @@ export default function App() {
       />
 
       <TopNav
-        active={tab}
+        active={settingsOpen ? null : tab}
         onChange={changeTab}
         query={query}
         onQuery={handleQuery}
@@ -132,6 +144,7 @@ export default function App() {
         onOpenPalette={openPalette}
         onResetDemo={handleReset}
         onLogout={handleLogout}
+        onOpenSettings={openSettings}
       />
 
       <div className="relative flex min-h-0 flex-1">
@@ -140,24 +153,28 @@ export default function App() {
           onToggle={() => setSidebarExpanded((v) => !v)}
           onSearch={openPalette}
           onNewLead={() => openNewLead()}
-          settings={settings}
-          onSettings={setSettings}
-          theme={theme}
-          onToggleTheme={toggleTheme}
+          onOpenSettings={openSettings}
+          settingsActive={settingsOpen}
           alerts={alerts}
           onOpenAlert={openAlert}
         />
 
-        <main key={tab} className="animate-fade-in relative min-w-0 flex-1 pb-14 md:pb-0">
-          {tab === 'Overview' && <OverviewView {...viewProps} />}
-          {tab === 'Pipeline' && (
-            <PipelineView {...viewProps} query={query} onQuery={setQuery} settings={settings} onNewLead={openNewLead} />
+        <main key={settingsOpen ? 'Settings' : tab} className="animate-fade-in relative min-w-0 flex-1 pb-14 md:pb-0">
+          {settingsOpen ? (
+            <SettingsView {...viewProps} board={settings} onBoard={setSettings} theme={theme} onToggleTheme={toggleTheme} />
+          ) : (
+            <>
+              {tab === 'Overview' && <OverviewView {...viewProps} />}
+              {tab === 'Pipeline' && (
+                <PipelineView {...viewProps} query={query} onQuery={setQuery} settings={settings} onNewLead={openNewLead} />
+              )}
+              {tab === 'Customers' && <CustomersView {...viewProps} />}
+              {tab === 'Schedule' && <ScheduleView {...viewProps} />}
+              {tab === 'Finance' && <FinanceView {...viewProps} />}
+              {tab === 'Growth' && <GrowthView {...viewProps} />}
+              {tab === 'Projects' && <ProjectsView {...viewProps} />}
+            </>
           )}
-          {tab === 'Customers' && <CustomersView {...viewProps} />}
-          {tab === 'Schedule' && <ScheduleView {...viewProps} />}
-          {tab === 'Finance' && <FinanceView {...viewProps} />}
-          {tab === 'Growth' && <GrowthView {...viewProps} />}
-          {tab === 'Projects' && <ProjectsView {...viewProps} />}
         </main>
       </div>
 

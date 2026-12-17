@@ -86,6 +86,41 @@ export interface Quote {
 
 export type SortKey = 'recent' | 'value' | 'probability' | 'manual';
 
+/* ───────────────────────── Ajustes ───────────────────────── */
+
+export type Currency = 'PEN' | 'USD';
+
+export interface TeamMember {
+  id: string;
+  name: string;
+  role: string;
+}
+
+export interface CompanyInfo {
+  name: string;
+  ruc: string;
+  address: string;
+  email: string;
+  phone: string;
+  web: string;
+  /** Logo como data URL (vacío = sin logo) */
+  logo: string;
+}
+
+export interface Settings {
+  profile: { name: string; role: string };
+  company: CompanyInfo;
+  currency: Currency;
+  /** Tarifario por rol (por hora, en la moneda elegida) */
+  rateCard: Record<QuoteRole, number>;
+  /** Porcentajes de los hitos de pago; deben sumar 100 */
+  paymentPlan: number[];
+  /** IGV incluido por defecto en cotizaciones nuevas */
+  defaultIncludeTax: boolean;
+  /** Personas que pueden ser responsables de deals y proyectos */
+  team: TeamMember[];
+}
+
 export interface BoardSettings {
   showProbability: boolean;
   compact: boolean;
