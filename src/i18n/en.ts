@@ -777,4 +777,6 @@ export const EN_PATTERNS: [RegExp, (m: RegExpMatchArray, tx: Translate) => strin
   [/^Estimación: (.+)$/, (m) => `Estimate: ${m[1]}`],
   [/^Cotización (\S+) guardada · (.+)$/, (m) => `Quote ${m[1]} saved · ${m[2]}`],
   [/^Hito (\d+)$/, (m) => `Milestone ${m[1]}`],
+  [/^Valor \((PEN|USD)\)$/, (m) => `Value (${m[1]})`],
+  [/^Ponderado \((PEN|USD)\)$/, (m) => `Weighted (${m[1]})`],
 ];

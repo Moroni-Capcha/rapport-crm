@@ -1,7 +1,7 @@
 import { Copy, Download, X } from 'lucide-react';
 import { useEffect, useMemo } from 'react';
 import { SEGMENTS, STAGE_BY_ID } from '../../data/stages';
-import { formatDate } from '../../lib/format';
+import { currentCurrency, formatDate } from '../../lib/format';
 import { tr } from '../../lib/i18n';
 import { lastTouch } from '../../store/selectors';
 import type { Deal } from '../../types';
@@ -10,10 +10,13 @@ import { useT } from '../../lib/i18n';
 
 const SEGMENT_LABEL = Object.fromEntries(SEGMENTS.map((s) => [s.id, s.label]));
 
-const HEADERS = [
-  'Empresa', 'Proyecto', 'Etapa', 'Valor (USD)', 'Probabilidad (%)', 'Ponderado (USD)', 'Contacto', 'Cargo', 'Email',
-  'Servicios', 'Segmentos', 'Responsable', 'Fuente', 'Último contacto', 'Próximo paso',
-];
+const headers = () => {
+  const currency = currentCurrency();
+  return [
+    'Empresa', 'Proyecto', 'Etapa', `Valor (${currency})`, 'Probabilidad (%)', `Ponderado (${currency})`, 'Contacto',
+    'Cargo', 'Email', 'Servicios', 'Segmentos', 'Responsable', 'Fuente', 'Último contacto', 'Próximo paso',
+  ];
+};
 
 const cell = (v: string | number) => {
   const s = String(v);
@@ -38,7 +41,7 @@ export function toCsv(deals: Deal[]) {
     formatDate(lastTouch(d).at),
     d.nextStep ? tr(d.nextStep) : '',
   ]);
-  return [HEADERS.map((h) => tr(h)), ...rows].map((r) => r.map(cell).join(',')).join('\n');
+  return [headers().map((h) => tr(h)), ...rows].map((r) => r.map(cell).join(',')).join('\n');
 }
 
 interface ExportModalProps {
@@ -106,7 +109,7 @@ export function ExportModal({ open, deals, filtered, onClose, notify }: ExportMo
           <div>
             <h2 className="text-[15px] font-semibold text-fg">{t('Exportar pipeline')}</h2>
             <p className="text-xs text-fg-subtle">
-              {t(filtered ? '{n} deals con los filtros actuales' : '{n} deals (todo el pipeline)', { n: deals.length })} · {t('{n} columnas', { n: HEADERS.length })} · CSV
+              {t(filtered ? '{n} deals con los filtros actuales' : '{n} deals (todo el pipeline)', { n: deals.length })} · {t('{n} columnas', { n: headers().length })} · CSV
             </p>
           </div>
           <IconButton label={t('Cerrar')} onClick={onClose}>
