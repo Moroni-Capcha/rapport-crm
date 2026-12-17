@@ -129,11 +129,25 @@ export function CustomersView({ focus, navigate, notify }: ViewProps) {
     return [];
   };
 
+  // Deals y proyectos que se borrarían junto con el cliente si el usuario elige hacerlo
+  const deleteImpact = useMemo(() => {
+    if (!toDelete) return { deals: 0, projects: 0 };
+    return {
+      deals: deals.filter((d) => d.company === toDelete.company).length,
+      projects: projects.filter((p) => p.company === toDelete.company).length,
+    };
+  }, [toDelete, deals, projects]);
+  const hasLinkedData = deleteImpact.deals + deleteImpact.projects > 0;
+
   const confirmDelete = () => {
     if (!toDelete) return;
-    deleteCustomer(toDelete.id);
+    deleteCustomer(toDelete.id, hasLinkedData);
     if (selected === toDelete.id) setSelected(null);
-    notify(t('Cliente eliminado · {name}', { name: toDelete.company }));
+    notify(
+      hasLinkedData
+        ? t('Cliente y sus datos eliminados · {name}', { name: toDelete.company })
+        : t('Cliente eliminado · {name}', { name: toDelete.company }),
+    );
     setToDelete(null);
   };
 
@@ -282,8 +296,12 @@ export function CustomersView({ focus, navigate, notify }: ViewProps) {
       <ConfirmDialog
         open={toDelete !== null}
         title={t('¿Eliminar a {name}?', { name: toDelete?.company ?? '' })}
-        description={t('Se quitará del directorio de clientes. Sus deals, proyectos y facturas no se borran. Esta acción no se puede deshacer.')}
-        confirmLabel={t('Eliminar cliente')}
+        description={
+          hasLinkedData
+            ? t('Este cliente tiene {deals} deals y {projects} proyectos. Si continuás, también se eliminarán. Esta acción no se puede deshacer.', deleteImpact)
+            : t('Se quitará del directorio de clientes. Esta acción no se puede deshacer.')
+        }
+        confirmLabel={hasLinkedData ? t('Eliminar cliente y sus datos') : t('Eliminar cliente')}
         onConfirm={confirmDelete}
         onCancel={cancelDelete}
       />

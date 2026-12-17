@@ -658,11 +658,15 @@ export const EN: Record<string, string> = {
   'Editar {name}': 'Edit {name}',
   'Eliminar {name}': 'Delete {name}',
   '¿Eliminar a {name}?': 'Delete {name}?',
-  'Se quitará del directorio de clientes. Sus deals, proyectos y facturas no se borran. Esta acción no se puede deshacer.':
-    'It will be removed from the customer directory. Its deals, projects and invoices are kept. This cannot be undone.',
+  'Se quitará del directorio de clientes. Esta acción no se puede deshacer.':
+    'It will be removed from the customer directory. This cannot be undone.',
+  'Este cliente tiene {deals} deals y {projects} proyectos. Si continúas, también se eliminarán. Esta acción no se puede deshacer.':
+    'This customer has {deals} deals and {projects} projects. If you continue, they will also be deleted. This cannot be undone.',
+  'Eliminar cliente y sus datos': 'Delete customer and its data',
   'Cliente creado · {name}': 'Customer created · {name}',
   'Cliente actualizado · {name}': 'Customer updated · {name}',
   'Cliente eliminado · {name}': 'Customer deleted · {name}',
+  'Cliente y sus datos eliminados · {name}': 'Customer and its data deleted · {name}',
   'Aún no tienes clientes': 'No customers yet',
   'Agrega tu primer cliente para llevar sus proyectos, facturas y contactos.': 'Add your first customer to track their projects, invoices and contacts.',
   'No hay empresas en esta vista.': 'No companies in this view.',

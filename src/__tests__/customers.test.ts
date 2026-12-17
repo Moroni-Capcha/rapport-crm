@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { SEED_CUSTOMERS } from '../data/customers';
 import { HISTORY } from '../data/history';
-import { defaultSettings, historyOf, LEGACY_STORAGE_KEY, loadState, reducer, seedState, STORAGE_KEY, validateCustomer } from '../store/AppStore';
+import { createProject, defaultSettings, historyOf, LEGACY_STORAGE_KEY, loadState, reducer, seedState, STORAGE_KEY, validateCustomer } from '../store/AppStore';
 import { setCurrentLang, tr } from '../lib/i18n';
-import type { Customer } from '../types';
+import type { CalendarEvent, ClosedDeal, Customer, Deal } from '../types';
 
 const storage = (entries: Record<string, string>) => ({ getItem: (k: string) => entries[k] ?? null });
 
@@ -17,6 +17,32 @@ const newCustomer = (patch: Partial<Customer> = {}): Customer => ({
   segment: 'smb',
   ...patch,
 });
+
+/** Cliente con un deal, un proyecto, un evento y un cerrado enlazados por nombre de empresa */
+const linkedFixture = (company = 'Acme Perú') => {
+  const customer: Customer = newCustomer({ id: 'cus-fix', company });
+  const deal: Deal = {
+    id: 'deal-fix', company, project: 'Web corporativa',
+    contact: { name: 'Rosa Díaz', role: 'CEO', email: 'rosa@acme.pe', phone: '+51 999 111 222' },
+    value: 10_000, probability: 50, services: [], segments: ['smb'], stage: 'leads', priority: 'media',
+    owner: 'Ana', source: 'Referido', notes: '', activities: [], createdAt: '2026-01-01T00:00:00.000Z',
+  };
+  const project = createProject(
+    { name: 'Web corporativa', company, value: 10_000, phase: 'discovery', health: 'on-track', lead: 'Ana', team: ['Ana'], startAt: '2026-01-05T12:00:00.000Z', dueAt: '2026-03-02T12:00:00.000Z' },
+    [30, 40, 30],
+    'prj-fix',
+  );
+  const event: CalendarEvent = {
+    id: 'evt-fix', title: 'Kickoff', type: 'kickoff', company, dealId: deal.id, projectId: project.id,
+    start: '2026-01-10T10:00:00.000Z', minutes: 30, attendees: ['Ana'], location: 'Zoom',
+  };
+  const closed: ClosedDeal = {
+    id: 'closed-fix', company, title: 'Web corporativa v1', value: 8_000, source: 'Referido', segment: 'smb',
+    service: { label: 'Frontend', kind: 'web' }, outcome: 'won', reached: 4, closedAt: '2025-12-01T00:00:00.000Z', cycleDays: 20, owner: 'Ana',
+  };
+  const base = seedState();
+  return { ...base, customers: [customer, ...base.customers], deals: [deal, ...base.deals], projects: [project, ...base.projects], events: [event, ...base.events], lost: [closed] };
+};
 
 describe('clientes en el store', () => {
   it('el estado inicial trae los clientes de ejemplo con id único', () => {
@@ -75,6 +101,32 @@ describe('clientes en el store', () => {
       expect(reducer(state, { type: 'customer/update', id: a!.id, patch: { company: b!.company } })).toBe(state);
       expect(reducer(state, { type: 'customer/update', id: 'nope', patch: { city: 'X' } })).toBe(state);
     });
+
+    it('al cambiar el nombre, lo propaga a sus deals, proyectos, eventos e histórico', () => {
+      const state = linkedFixture();
+      const next = reducer(state, { type: 'customer/update', id: 'cus-fix', patch: { company: 'Acme Global' } });
+      expect(next.customers.find((c) => c.id === 'cus-fix')?.company).toBe('Acme Global');
+      expect(next.deals.find((d) => d.id === 'deal-fix')?.company).toBe('Acme Global');
+      expect(next.projects.find((p) => p.id === 'prj-fix')?.company).toBe('Acme Global');
+      expect(next.events.find((e) => e.id === 'evt-fix')?.company).toBe('Acme Global');
+      expect(next.lost.find((l) => l.id === 'closed-fix')?.company).toBe('Acme Global');
+    });
+
+    it('no toca deals, proyectos ni eventos de otras empresas al renombrar', () => {
+      const state = linkedFixture();
+      const otherDeal = state.deals.find((d) => d.company !== 'Acme Perú')!;
+      const next = reducer(state, { type: 'customer/update', id: 'cus-fix', patch: { company: 'Acme Global' } });
+      expect(next.deals.find((d) => d.id === otherDeal.id)).toBe(otherDeal);
+    });
+
+    it('si el nombre no cambia, no reconstruye deals/proyectos/eventos (misma referencia)', () => {
+      const state = linkedFixture();
+      const next = reducer(state, { type: 'customer/update', id: 'cus-fix', patch: { city: 'Cusco' } });
+      expect(next.deals).toBe(state.deals);
+      expect(next.projects).toBe(state.projects);
+      expect(next.events).toBe(state.events);
+      expect(next.lost).toBe(state.lost);
+    });
   });
 
   describe('customer/delete', () => {
@@ -90,6 +142,36 @@ describe('clientes en el store', () => {
     it('un id desconocido devuelve el mismo estado', () => {
       const state = seedState();
       expect(reducer(state, { type: 'customer/delete', id: 'nope' })).toBe(state);
+    });
+
+    it('sin cascade conserva los deals y proyectos del cliente', () => {
+      const state = linkedFixture();
+      const next = reducer(state, { type: 'customer/delete', id: 'cus-fix' });
+      expect(next.customers.some((c) => c.id === 'cus-fix')).toBe(false);
+      expect(next.deals.some((d) => d.id === 'deal-fix')).toBe(true);
+      expect(next.projects.some((p) => p.id === 'prj-fix')).toBe(true);
+    });
+
+    it('con cascade borra también sus deals y proyectos y desenlaza los eventos', () => {
+      const state = linkedFixture();
+      const next = reducer(state, { type: 'customer/delete', id: 'cus-fix', cascade: true });
+      expect(next.customers.some((c) => c.id === 'cus-fix')).toBe(false);
+      expect(next.deals.some((d) => d.id === 'deal-fix')).toBe(false);
+      expect(next.projects.some((p) => p.id === 'prj-fix')).toBe(false);
+      const event = next.events.find((e) => e.id === 'evt-fix')!;
+      expect(event.dealId).toBeUndefined();
+      expect(event.projectId).toBeUndefined();
+      // El evento en sí se conserva (igual que deal/delete y project/delete)
+      expect(next.events.some((e) => e.id === 'evt-fix')).toBe(true);
+    });
+
+    it('con cascade no toca deals ni proyectos de otras empresas', () => {
+      const state = linkedFixture();
+      const otherDeal = state.deals.find((d) => d.company !== 'Acme Perú')!;
+      const otherProject = state.projects.find((p) => p.company !== 'Acme Perú')!;
+      const next = reducer(state, { type: 'customer/delete', id: 'cus-fix', cascade: true });
+      expect(next.deals.find((d) => d.id === otherDeal.id)).toBe(otherDeal);
+      expect(next.projects.find((p) => p.id === otherProject.id)).toBe(otherProject);
     });
   });
 
@@ -149,6 +231,11 @@ describe('textos de clientes y datos en inglés', () => {
     expect(tr('¿Eliminar a {name}?', { name: 'Inca Pay' })).toBe('Delete Inca Pay?');
     expect(tr('Empezar desde cero')).toBe('Start from scratch');
     expect(tr('Aún no hay historial de ventas')).toBe('No sales history yet');
+    expect(tr('Este cliente tiene {deals} deals y {projects} proyectos. Si continúas, también se eliminarán. Esta acción no se puede deshacer.', { deals: 2, projects: 1 })).toBe(
+      'This customer has 2 deals and 1 projects. If you continue, they will also be deleted. This cannot be undone.',
+    );
+    expect(tr('Eliminar cliente y sus datos')).toBe('Delete customer and its data');
+    expect(tr('Cliente y sus datos eliminados · {name}', { name: 'Inca Pay' })).toBe('Customer and its data deleted · Inca Pay');
   });
 });
 

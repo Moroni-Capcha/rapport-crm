@@ -336,7 +336,7 @@ export type Action =
   | { type: 'settings/update'; patch: Partial<Settings> }
   | { type: 'customer/add'; customer: Customer }
   | { type: 'customer/update'; id: string; patch: Partial<CustomerMeta> }
-  | { type: 'customer/delete'; id: string }
+  | { type: 'customer/delete'; id: string; cascade?: boolean }
   | { type: 'reset' }
   | { type: 'clear' }
   | { type: 'backup/exported'; at: string }
@@ -481,11 +481,40 @@ export function reducer(state: State, action: Action): State {
       if (!current) return state;
       const next: Customer = { ...current, ...action.patch, id: current.id };
       if (validateCustomer(next, state.customers, current.id).length) return state;
-      return { ...state, customers: state.customers.map((c) => (c.id === action.id ? next : c)) };
+      const customers = state.customers.map((c) => (c.id === action.id ? next : c));
+      // Si cambia el nombre de la empresa, se propaga a todo lo que la enlaza por nombre
+      if (next.company === current.company) return { ...state, customers };
+      const oldName = current.company;
+      const newName = next.company;
+      return {
+        ...state,
+        customers,
+        deals: state.deals.map((d) => (d.company === oldName ? { ...d, company: newName } : d)),
+        projects: state.projects.map((p) => (p.company === oldName ? { ...p, company: newName } : p)),
+        events: state.events.map((e) => (e.company === oldName ? { ...e, company: newName } : e)),
+        lost: state.lost.map((l) => (l.company === oldName ? { ...l, company: newName } : l)),
+      };
     }
-    case 'customer/delete':
-      if (!state.customers.some((c) => c.id === action.id)) return state;
-      return { ...state, customers: state.customers.filter((c) => c.id !== action.id) };
+    case 'customer/delete': {
+      const customer = state.customers.find((c) => c.id === action.id);
+      if (!customer) return state;
+      const customers = state.customers.filter((c) => c.id !== action.id);
+      if (!action.cascade) return { ...state, customers };
+      // Elimina también los deals y proyectos del cliente; los eventos quedan sin el enlace, como en deal/delete y project/delete
+      const deadDealIds = new Set(state.deals.filter((d) => d.company === customer.company).map((d) => d.id));
+      const deadProjectIds = new Set(state.projects.filter((p) => p.company === customer.company).map((p) => p.id));
+      return {
+        ...state,
+        customers,
+        deals: state.deals.filter((d) => !deadDealIds.has(d.id)),
+        projects: state.projects.filter((p) => !deadProjectIds.has(p.id)),
+        events: state.events.map((e) => {
+          const dealId = e.dealId && deadDealIds.has(e.dealId) ? undefined : e.dealId;
+          const projectId = e.projectId && deadProjectIds.has(e.projectId) ? undefined : e.projectId;
+          return dealId === e.dealId && projectId === e.projectId ? e : { ...e, dealId, projectId };
+        }),
+      };
+    }
     case 'reset':
       // Restablece los datos de la demo; los ajustes de la agencia se conservan
       return { ...seedState(), settings: state.settings };
@@ -654,7 +683,8 @@ function useStoreValue() {
     [state.customers],
   );
 
-  const deleteCustomer = useCallback((id: string) => dispatch({ type: 'customer/delete', id }), []);
+  /** Borra un cliente; `cascade` también borra sus deals y proyectos (los eventos quedan sin el enlace) */
+  const deleteCustomer = useCallback((id: string, cascade?: boolean) => dispatch({ type: 'customer/delete', id, cascade }), []);
 
   /**
    * Arma el respaldo del estado actual (con la fecha de este respaldo ya registrada),
