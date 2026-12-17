@@ -92,6 +92,10 @@ npm run typecheck # tsc --noEmit
 
 `.github/workflows/ci.yml` corre typecheck + tests + build en cada push y pull request.
 
+## Base de datos en Supabase (multiusuario)
+
+`supabase/` tiene la migración inicial (organizaciones, invitaciones, roles admin/seller y Row Level Security), la semilla de DigiHME y `supabase/tests/rls_check.sql` para comprobar las políticas. Paso a paso en el SQL Editor: [docs/SUPABASE.md](docs/SUPABASE.md). La app aún no está conectada: sigue usando `localStorage`.
+
 ## Publicar en Vercel
 
 1. Sube el proyecto a GitHub:

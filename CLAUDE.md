@@ -19,6 +19,7 @@ Requiere Node >=22.12 (mínimo de Vitest 5; `engines` en `package.json` y `node-
 - `src/lib/quote.ts`: lógica pura del cotizador (tarifario, plantillas, totales).
 - `src/views/*View.tsx`: una vista por pestaña. La navegación entre vistas usa `navigate(tab, focus)` (ver `views/types.ts`).
 - `src/components/`: `layout/`, `pipeline/`, `quote/`, `charts/` (SVG propio), `ui/` (primitivas y piezas de página).
+- `supabase/`: esquema multiusuario (migración, `seed.sql`, `tests/rls_check.sql`); guía en `docs/SUPABASE.md`. Toda política nueva o cambiada necesita su caso en `rls_check.sql`. La app aún no lo usa.
 - `src/data/`: datos de ejemplo. Fechas relativas a hoy; historial generado con PRNG con semilla.
 
 ## Convenciones (importante)
