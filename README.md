@@ -4,7 +4,7 @@ CRM y pipeline de ventas para una agencia de desarrollo web y apps móviles.
 React 18 + TypeScript + Tailwind CSS v4 + Lucide React, sobre Vite. Sin librerías de estado ni de gráficos:
 el store es Context + useReducer y los gráficos son SVG propios.
 
-**Demo en vivo:** https://rapport-crm-six.vercel.app
+**Demo en vivo:** https://rapport-crm-a7pl.vercel.app/
 
 ```bash
 npm install
