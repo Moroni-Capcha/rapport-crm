@@ -54,6 +54,7 @@ export const defaultSettings = (): Settings => ({
     { id: 'tm-8', name: 'Valentina Soto', role: 'UI/UX Designer' },
     { id: 'tm-9', name: 'Renzo Abad', role: 'QA Engineer' },
   ],
+  lastBackupAt: null,
 });
 
 export const seedState = (): State => ({
@@ -137,6 +138,7 @@ export function normalizeSettings(raw: unknown): Settings {
     paymentPlan: plan && isValidPaymentPlan(plan) ? [...plan] : d.paymentPlan,
     defaultIncludeTax: typeof raw.defaultIncludeTax === 'boolean' ? raw.defaultIncludeTax : d.defaultIncludeTax,
     team: team.filter((m) => m.name.trim()),
+    lastBackupAt: typeof raw.lastBackupAt === 'string' ? raw.lastBackupAt : null,
   };
 }
 
@@ -172,6 +174,98 @@ export function loadState(storage: Pick<Storage, 'getItem'> = localStorage): Sta
     }
   }
   return seedState();
+}
+
+/** Días sin respaldo a partir de los cuales Ajustes muestra el aviso */
+export const BACKUP_STALE_DAYS = 7;
+
+/** Nombre del archivo de respaldo con la fecha local: `rapport-backup-2025-01-15.json` */
+export function backupFileName(date: Date): string {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `rapport-backup-${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}.json`;
+}
+
+/** Estado → JSON del respaldo (todo el estado: datos, historial y ajustes) */
+export function serializeBackup(state: State): string {
+  const { deals, customers, projects, events, lost, sampleHistory, settings } = state;
+  return JSON.stringify({ deals, customers, projects, events, lost, sampleHistory, settings }, null, 2);
+}
+
+/** True si nunca se exportó un respaldo o el último tiene más de 7 días */
+export function isBackupStale(lastBackupAt: string | null, now: Date = new Date()): boolean {
+  if (!lastBackupAt) return true;
+  const at = new Date(lastBackupAt).getTime();
+  if (Number.isNaN(at)) return true;
+  return now.getTime() - at > BACKUP_STALE_DAYS * 86_400_000;
+}
+
+/** Motivo por el que un respaldo no se puede importar; `field` nombra la propiedad que falla */
+export type BackupError = { kind: 'json' } | { kind: 'structure'; field: string };
+export type BackupResult = { ok: true; state: State } | { ok: false; error: BackupError };
+
+const isString = (v: unknown): v is string => typeof v === 'string';
+const isNumber = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+/** Lista de registros con `id` de texto (deals, clientes, proyectos, eventos, perdidos) */
+const isRecordList = (v: unknown): v is Record<string, unknown>[] => Array.isArray(v) && v.every((x) => isRecord(x) && isString(x.id));
+
+/** Primer campo de los ajustes que no tiene el tipo esperado (o null si todos lo tienen) */
+function invalidSettingsField(s: Record<string, unknown>): string | null {
+  const { profile, company, rateCard, paymentPlan, team } = s;
+  if (!isRecord(profile) || !isString(profile.name) || !isString(profile.role)) return 'settings.profile';
+  if (!isRecord(company) || !(['name', 'ruc', 'address', 'email', 'phone', 'web', 'logo'] as const).every((k) => isString(company[k]))) return 'settings.company';
+  if (s.currency !== 'PEN' && s.currency !== 'USD') return 'settings.currency';
+  if (!isRecord(rateCard) || !ROLES.every((r) => isNumber(rateCard[r]))) return 'settings.rateCard';
+  if (!Array.isArray(paymentPlan) || !paymentPlan.every(isNumber)) return 'settings.paymentPlan';
+  if (typeof s.defaultIncludeTax !== 'boolean') return 'settings.defaultIncludeTax';
+  if (!Array.isArray(team) || !team.every((m) => isRecord(m) && isString(m.id) && isString(m.name) && isString(m.role))) return 'settings.team';
+  if (s.lastBackupAt !== null && !isString(s.lastBackupAt)) return 'settings.lastBackupAt';
+  return null;
+}
+
+/**
+ * Texto de un archivo de respaldo → estado listo para reemplazar el actual.
+ * Exige todas las propiedades con su tipo; si alguna falla, devuelve el error y no se toca nada.
+ */
+export function parseBackup(text: string): BackupResult {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return { ok: false, error: { kind: 'json' } };
+  }
+  const fail = (field: string): BackupResult => ({ ok: false, error: { kind: 'structure', field } });
+  if (!isRecord(parsed)) return fail('root');
+  for (const key of ['deals', 'customers', 'projects', 'events', 'lost'] as const) {
+    if (!isRecordList(parsed[key])) return fail(key);
+  }
+  if (typeof parsed.sampleHistory !== 'boolean') return fail('sampleHistory');
+  if (!isRecord(parsed.settings)) return fail('settings');
+  const badSetting = invalidSettingsField(parsed.settings);
+  if (badSetting) return fail(badSetting);
+  const settings = parsed.settings as unknown as Settings;
+  const [rule] = validateSettings(settings);
+  if (rule) return fail(`settings.${rule}`);
+  return {
+    ok: true,
+    state: {
+      deals: parsed.deals as unknown as Deal[],
+      customers: parsed.customers as unknown as Customer[],
+      projects: parsed.projects as unknown as Project[],
+      events: parsed.events as unknown as CalendarEvent[],
+      lost: parsed.lost as unknown as ClosedDeal[],
+      sampleHistory: parsed.sampleHistory,
+      settings: {
+        profile: settings.profile,
+        company: settings.company,
+        currency: settings.currency,
+        rateCard: Object.fromEntries(ROLES.map((r) => [r, settings.rateCard[r]])) as Settings['rateCard'],
+        paymentPlan: settings.paymentPlan,
+        defaultIncludeTax: settings.defaultIncludeTax,
+        team: settings.team,
+        lastBackupAt: settings.lastBackupAt,
+      },
+    },
+  };
 }
 
 /** Historial completo: deals perdidos en esta demo + historial de ejemplo (si no se empezó desde cero) */
@@ -244,7 +338,9 @@ export type Action =
   | { type: 'customer/update'; id: string; patch: Partial<CustomerMeta> }
   | { type: 'customer/delete'; id: string }
   | { type: 'reset' }
-  | { type: 'clear' };
+  | { type: 'clear' }
+  | { type: 'backup/exported'; at: string }
+  | { type: 'backup/restore'; state: State };
 
 /** Reducer puro: toda la lógica de negocio del store, testeable sin React */
 export function reducer(state: State, action: Action): State {
@@ -396,6 +492,11 @@ export function reducer(state: State, action: Action): State {
     case 'clear':
       // Empezar desde cero: borra deals, clientes, proyectos, eventos e historial; los ajustes se conservan
       return emptyState(state.settings);
+    case 'backup/exported':
+      return { ...state, settings: { ...state.settings, lastBackupAt: action.at } };
+    case 'backup/restore':
+      // Respaldo ya validado con parseBackup: reemplaza todo el estado
+      return action.state;
     default:
       return state;
   }
@@ -555,6 +656,21 @@ function useStoreValue() {
 
   const deleteCustomer = useCallback((id: string) => dispatch({ type: 'customer/delete', id }), []);
 
+  /**
+   * Arma el respaldo del estado actual (con la fecha de este respaldo ya registrada),
+   * guarda esa fecha en los ajustes y devuelve el nombre y el contenido del archivo.
+   */
+  const exportBackup = useCallback(() => {
+    const now = new Date();
+    const at = now.toISOString();
+    const json = serializeBackup({ ...state, settings: { ...state.settings, lastBackupAt: at } });
+    dispatch({ type: 'backup/exported', at });
+    return { fileName: backupFileName(now), json };
+  }, [state]);
+
+  /** Reemplaza todo el estado por un respaldo ya validado */
+  const restoreBackup = useCallback((next: State) => dispatch({ type: 'backup/restore', state: next }), []);
+
   return useMemo(
     () => ({
       ...state,
@@ -562,9 +678,9 @@ function useStoreValue() {
       history: historyOf(state),
       moveDeal, reorderDeal, addDeal, updateDeal, deleteDeal, logActivity, handoffDeal, addProject, updateProject, deleteProject, advancePhase, setMilestoneStatus,
       addEvent, updateEvent, deleteEvent, loseDeal, resetDemo, clearAll, updateSettings,
-      addCustomer, updateCustomer, deleteCustomer,
+      addCustomer, updateCustomer, deleteCustomer, exportBackup, restoreBackup,
     }),
-    [state, moveDeal, reorderDeal, addDeal, updateDeal, deleteDeal, logActivity, handoffDeal, addProject, updateProject, deleteProject, advancePhase, setMilestoneStatus, addEvent, updateEvent, deleteEvent, loseDeal, resetDemo, clearAll, updateSettings, addCustomer, updateCustomer, deleteCustomer],
+    [state, moveDeal, reorderDeal, addDeal, updateDeal, deleteDeal, logActivity, handoffDeal, addProject, updateProject, deleteProject, advancePhase, setMilestoneStatus, addEvent, updateEvent, deleteEvent, loseDeal, resetDemo, clearAll, updateSettings, addCustomer, updateCustomer, deleteCustomer, exportBackup, restoreBackup],
   );
 }
 

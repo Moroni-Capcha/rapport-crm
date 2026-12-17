@@ -1,16 +1,16 @@
-import { Eraser, ImagePlus, Plus, RotateCcw, Save, Trash2, Undo2 } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { AlertTriangle, Download, Eraser, ImagePlus, Plus, RotateCcw, Save, Trash2, Undo2, Upload } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ChangeEvent, ReactNode } from 'react';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog';
 import { Avatar, Button, IconButton, Switch } from '../components/ui/primitives';
 import { Page, PageHeader, Panel } from '../components/ui/page';
 import { paymentLabels } from '../data/projects';
-import { cn, CURRENCY_SYMBOL, uid } from '../lib/format';
+import { cn, CURRENCY_SYMBOL, formatDate, uid } from '../lib/format';
 import { useLang, useT } from '../lib/i18n';
 import { paymentPlanSum, ROLE_LABEL, ROLES, TAX_RATE } from '../lib/quote';
 import type { Theme } from '../lib/theme';
-import { useStore, validateSettings } from '../store/AppStore';
-import type { SettingsError } from '../store/AppStore';
+import { BACKUP_STALE_DAYS, isBackupStale, parseBackup, useStore, validateSettings } from '../store/AppStore';
+import type { BackupError, SettingsError, State } from '../store/AppStore';
 import type { BoardSettings, CompanyInfo, Currency, Settings } from '../types';
 import type { ViewProps } from './types';
 
@@ -31,7 +31,7 @@ const inputCls =
 export function SettingsView({ notify, board, onBoard, theme, onToggleTheme }: SettingsViewProps) {
   const t = useT();
   const { lang, toggle: toggleLang } = useLang();
-  const { settings, updateSettings, clearAll, resetDemo } = useStore();
+  const { settings, updateSettings, clearAll, resetDemo, exportBackup, restoreBackup } = useStore();
   // Borrador local: nada se guarda hasta pulsar "Guardar cambios" (y solo si es válido)
   const [draft, setDraft] = useState<Settings>(settings);
   const [logoError, setLogoError] = useState<string | null>(null);
@@ -50,7 +50,67 @@ export function SettingsView({ notify, board, onBoard, theme, onToggleTheme }: S
     setDataAction(null);
   };
 
-  useEffect(() => setDraft(settings), [settings]);
+  /** Error del último archivo de respaldo elegido (el estado no se toca) */
+  const [backupError, setBackupError] = useState<string | null>(null);
+  /** Respaldo ya validado, pendiente de confirmar antes de reemplazar los datos */
+  const [pendingRestore, setPendingRestore] = useState<State | null>(null);
+  const cancelRestore = useCallback(() => setPendingRestore(null), []);
+
+  // Si los ajustes cambian (guardar, importar), el borrador los sigue; si solo cambia la fecha
+  // del último respaldo y hay cambios sin guardar, se conservan esos cambios
+  const prevSettings = useRef(settings);
+  useEffect(() => {
+    const prev = prevSettings.current;
+    prevSettings.current = settings;
+    setDraft((d) =>
+      JSON.stringify({ ...prev, lastBackupAt: null }) === JSON.stringify({ ...settings, lastBackupAt: null })
+        ? { ...d, lastBackupAt: settings.lastBackupAt }
+        : settings,
+    );
+  }, [settings]);
+
+  const onExport = () => {
+    const { fileName, json } = exportBackup();
+    const url = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = fileName;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    notify(t('Respaldo descargado: {name}', { name: fileName }));
+  };
+
+  const backupErrorText = (e: BackupError) =>
+    e.kind === 'json'
+      ? t('El archivo no es un JSON válido.')
+      : t('El respaldo no es válido: «{field}» falta o tiene un tipo incorrecto. Tus datos no se modificaron.', { field: e.field });
+
+  const onImport = (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result !== 'string') return setBackupError(t('No se pudo leer el archivo.'));
+      const result = parseBackup(reader.result);
+      if (!result.ok) return setBackupError(backupErrorText(result.error));
+      setBackupError(null);
+      setPendingRestore(result.state);
+    };
+    reader.onerror = () => setBackupError(t('No se pudo leer el archivo.'));
+    reader.readAsText(file);
+  };
+
+  const confirmRestore = () => {
+    if (!pendingRestore) return;
+    restoreBackup(pendingRestore);
+    setPendingRestore(null);
+    notify(t('Respaldo importado'));
+  };
+
+  const backupStale = isBackupStale(settings.lastBackupAt);
 
   const errors = validateSettings(draft);
   const dirty = JSON.stringify(draft) !== JSON.stringify(settings);
@@ -365,8 +425,52 @@ export function SettingsView({ notify, board, onBoard, theme, onToggleTheme }: S
             </div>
           </div>
         </Panel>
+
+        {/* Respaldo */}
+        <Panel title={t('Respaldo')} subtitle={t('Descarga todos tus datos y ajustes en un archivo JSON, o restaura uno guardado.')} className="xl:col-span-2">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <p className="text-[13px] text-fg-muted">
+              {settings.lastBackupAt
+                ? t('Último respaldo: {date}', { date: formatDate(settings.lastBackupAt) })
+                : t('Aún no exportaste ningún respaldo.')}
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <Button variant="outline" onClick={onExport}>
+                <Download className="size-3.5" /> {t('Exportar respaldo')}
+              </Button>
+              <label
+                htmlFor="set-backup-import"
+                className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-line-strong bg-surface-2 px-3 text-[13px] font-medium text-fg hover:bg-surface-3 focus-within:ring-2 focus-within:ring-ink/25"
+              >
+                <Upload className="size-3.5" /> {t('Importar respaldo')}
+                <input id="set-backup-import" type="file" accept="application/json,.json" onChange={onImport} className="sr-only" />
+              </label>
+            </div>
+          </div>
+          {backupStale && (
+            <p
+              role="status"
+              className="mt-3 flex items-center gap-2 rounded-lg border border-stage-negotiation/40 bg-stage-negotiation/10 px-3 py-2 text-[13px] text-stage-negotiation"
+            >
+              <AlertTriangle className="size-3.5 shrink-0" /> {t('Hace más de {n} días que no exportás un respaldo', { n: BACKUP_STALE_DAYS })}
+            </p>
+          )}
+          {backupError && (
+            <p role="alert" className="mt-3 rounded-lg border border-danger/40 px-3 py-2 text-[13px] text-danger">
+              {backupError}
+            </p>
+          )}
+        </Panel>
       </div>
 
+      <ConfirmDialog
+        open={pendingRestore !== null}
+        title={t('¿Importar este respaldo?')}
+        description={`${t('Esto reemplazará todos tus datos actuales')}: ${t('deals, clientes, proyectos, eventos, historial y ajustes. Esta acción no se puede deshacer.')}`}
+        confirmLabel={t('Sí, reemplazar')}
+        onConfirm={confirmRestore}
+        onCancel={cancelRestore}
+      />
       <ConfirmDialog
         open={dataAction === 'clear'}
         title={t('¿Empezar desde cero?')}

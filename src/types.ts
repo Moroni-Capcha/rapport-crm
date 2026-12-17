@@ -119,6 +119,8 @@ export interface Settings {
   defaultIncludeTax: boolean;
   /** Personas que pueden ser responsables de deals y proyectos */
   team: TeamMember[];
+  /** Fecha (ISO) del último respaldo exportado; null si nunca se exportó */
+  lastBackupAt: string | null;
 }
 
 export interface BoardSettings {

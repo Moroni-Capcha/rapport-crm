@@ -753,6 +753,25 @@ export const EN: Record<string, string> = {
   'Evento eliminado: {title}': 'Event deleted: {title}',
   '¿Eliminar el evento {title}?': 'Delete the event {title}?',
   'Se quitará del calendario. Esta acción no se puede deshacer.': 'It will be removed from the calendar. This action cannot be undone.',
+
+  /* ───────────── Respaldo (Ajustes) ───────────── */
+  'Respaldo': 'Backup',
+  'Descarga todos tus datos y ajustes en un archivo JSON, o restaura uno guardado.': 'Download all your data and settings as a JSON file, or restore a saved one.',
+  'Exportar respaldo': 'Export backup',
+  'Importar respaldo': 'Import backup',
+  'Último respaldo: {date}': 'Last backup: {date}',
+  'Aún no exportaste ningún respaldo.': "You haven't exported a backup yet.",
+  'Hace más de {n} días que no exportás un respaldo': "You haven't exported a backup in more than {n} days",
+  'Respaldo descargado: {name}': 'Backup downloaded: {name}',
+  'El archivo no es un JSON válido.': 'The file is not valid JSON.',
+  'El respaldo no es válido: «{field}» falta o tiene un tipo incorrecto. Tus datos no se modificaron.':
+    'The backup is not valid: “{field}” is missing or has the wrong type. Your data was not changed.',
+  '¿Importar este respaldo?': 'Import this backup?',
+  'Esto reemplazará todos tus datos actuales': 'This will replace all your current data',
+  'deals, clientes, proyectos, eventos, historial y ajustes. Esta acción no se puede deshacer.':
+    'deals, customers, projects, events, history and settings. This action cannot be undone.',
+  'Sí, reemplazar': 'Yes, replace',
+  'Respaldo importado': 'Backup imported',
 };
 
 type Translate = (text: string) => string;
