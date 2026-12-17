@@ -711,6 +711,48 @@ export const EN: Record<string, string> = {
   'Aún no hay nada que facturar': 'Nothing to invoice yet',
   'Las facturas salen de los hitos de pago de cada proyecto. Pasa un deal ganado a Projects y sus hitos aparecerán aquí.':
     'Invoices come from each project’s payment milestones. Move a won deal to Projects and its milestones will show up here.',
+
+  /* ───────────── CRUD de deals, proyectos y eventos ───────────── */
+  'Editar deal': 'Edit deal',
+  'Eliminar deal': 'Delete deal',
+  '¿Eliminar el deal de {name}?': 'Delete the {name} deal?',
+  'Sale del pipeline sin registrarse como perdido. Sus eventos y proyectos se conservan. Esta acción no se puede deshacer.':
+    'It leaves the pipeline without being recorded as lost. Its events and projects are kept. This action cannot be undone.',
+  'La empresa es obligatoria.': 'Company is required.',
+  'El contacto necesita un nombre.': 'The contact needs a name.',
+  'El valor debe ser mayor que 0.': 'Value must be greater than 0.',
+  'Elige al menos un servicio.': 'Pick at least one service.',
+  'Elige al menos un segmento.': 'Pick at least one segment.',
+  'Cliente existente': 'Existing customer',
+  'Cliente nuevo': 'New customer',
+  'Elige un cliente…': 'Choose a customer…',
+  'Se agregará al directorio de clientes.': 'It will be added to the customer directory.',
+  'Nuevo proyecto': 'New project',
+  'Editar proyecto': 'Edit project',
+  'Crear proyecto': 'Create project',
+  'Eliminar proyecto': 'Delete project',
+  'Proyecto creado · {name}': 'Project created · {name}',
+  'Proyecto actualizado · {name}': 'Project updated · {name}',
+  'Proyecto eliminado · {name}': 'Project deleted · {name}',
+  'Aún no hay proyectos. Crea uno a mano o pasa un deal ganado a Projects.': 'No projects yet. Create one manually or move a won deal to Projects.',
+  '¿Eliminar el proyecto {name}?': 'Delete the project {name}?',
+  'Se borrarán el proyecto y sus hitos de pago y facturas. El deal de origen y los eventos se conservan. Esta acción no se puede deshacer.':
+    'The project and its payment milestones and invoices will be deleted. The source deal and events are kept. This action cannot be undone.',
+  'El proyecto necesita un nombre.': 'The project needs a name.',
+  'Elige o escribe el cliente.': 'Choose or type the customer.',
+  'La entrega no puede ser antes del inicio.': 'Delivery cannot be before the start.',
+  'Proyecto sin deal asociado; los hitos salen del plan de pagos de Ajustes.': 'Project without a linked deal; milestones follow the payment plan in Settings.',
+  'Nombre del proyecto': 'Project name',
+  'Valor ({c})': 'Value ({c})',
+  'Fase': 'Phase',
+  'Estado de salud': 'Health',
+  'Inicio': 'Start',
+  'Editar evento': 'Edit event',
+  'Eliminar evento': 'Delete event',
+  'Evento actualizado: {title}': 'Event updated: {title}',
+  'Evento eliminado: {title}': 'Event deleted: {title}',
+  '¿Eliminar el evento {title}?': 'Delete the event {title}?',
+  'Se quitará del calendario. Esta acción no se puede deshacer.': 'It will be removed from the calendar. This action cannot be undone.',
 };
 
 type Translate = (text: string) => string;

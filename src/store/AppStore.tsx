@@ -4,11 +4,11 @@ import { SEED_CUSTOMERS } from '../data/customers';
 import { SEED_DEALS } from '../data/deals';
 import { SEED_EVENTS } from '../data/events';
 import { HISTORY } from '../data/history';
-import { DEFAULT_PAYMENT_PLAN, PHASES, projectFromDeal, SEED_PROJECTS } from '../data/projects';
+import { DEFAULT_PAYMENT_PLAN, paymentSchedule, PHASES, projectFromDeal, SEED_PROJECTS } from '../data/projects';
 import { STAGES, STAGE_BY_ID } from '../data/stages';
 import { daysSince, setCurrentCurrency, uid } from '../lib/format';
 import { isValidPaymentPlan, RATE_CARD, ROLES } from '../lib/quote';
-import type { Activity, CalendarEvent, ClosedDeal, Customer, CustomerMeta, Deal, MilestoneStatus, Project, Settings, StageId } from '../types';
+import type { Activity, CalendarEvent, ClosedDeal, Customer, CustomerMeta, Deal, Milestone, MilestoneStatus, Project, Settings, StageId } from '../types';
 
 /**
  * Store global de la demo (Context + useReducer, sin dependencias).
@@ -177,6 +177,43 @@ export function loadState(storage: Pick<Storage, 'getItem'> = localStorage): Sta
 /** Historial completo: deals perdidos en esta demo + historial de ejemplo (si no se empezó desde cero) */
 export const historyOf = (state: Pick<State, 'lost' | 'sampleHistory'>): ClosedDeal[] => [...state.lost, ...(state.sampleHistory ? HISTORY : [])];
 
+/** Datos editables de un proyecto (formulario de crear / editar) */
+export type ProjectInput = Pick<Project, 'name' | 'company' | 'value' | 'phase' | 'health' | 'lead' | 'team' | 'startAt' | 'dueAt'>;
+
+/**
+ * Proyecto creado a mano (sin deal): hitos según el plan de pagos, el anticipo a 7 días
+ * del inicio, el cierre en la entrega y los intermedios repartidos hasta el 60 % del plazo.
+ */
+export function createProject(input: ProjectInput, plan: readonly number[], id: string): Project {
+  const start = new Date(input.startAt).getTime();
+  const span = Math.max(0, new Date(input.dueAt).getTime() - start);
+  const schedule = paymentSchedule(plan);
+  const dueOf = (i: number, n: number) =>
+    i === n - 1 ? input.dueAt : new Date(start + (i === 0 ? Math.min(7 * 86_400_000, span) : (span * 0.6 * i) / Math.max(1, n - 2))).toISOString();
+  return {
+    id,
+    ...input,
+    services: [],
+    progress: 0,
+    hoursUsed: 0,
+    hoursBudget: Math.round(input.value / 75),
+    sprint: 0,
+    milestones: schedule.map((p, i, all) => ({
+      id: `${id}-m${i + 1}`,
+      label: p.label,
+      pct: p.pct,
+      amount: Math.round((input.value * p.pct) / 100),
+      dueAt: dueOf(i, all.length),
+      status: 'pending',
+    })),
+    isNew: true,
+  };
+}
+
+/** Nuevo valor del proyecto → montos de los hitos aún no facturados (enviados y pagados no cambian) */
+export const rescaleMilestones = (milestones: Milestone[], value: number): Milestone[] =>
+  milestones.map((m) => (m.status === 'pending' || m.status === 'draft' ? { ...m, amount: Math.round((value * m.pct) / 100) } : m));
+
 /** Siguiente número de factura correlativo a partir de las ya emitidas */
 export function nextInvoiceNumber(projects: Project[]) {
   const max = projects
@@ -191,12 +228,17 @@ export type Action =
   | { type: 'deal/reorder'; id: string; stage: StageId; beforeId: string | null; at: string; activityId: string }
   | { type: 'deal/add'; deal: Deal }
   | { type: 'deal/update'; id: string; patch: Partial<Deal> }
+  | { type: 'deal/delete'; id: string }
   | { type: 'deal/log'; id: string; activity: Activity }
   | { type: 'deal/handoff'; dealId: string; project: Project; activity: Activity }
+  | { type: 'project/add'; project: Project }
   | { type: 'project/update'; id: string; patch: Partial<Project> }
+  | { type: 'project/delete'; id: string }
   | { type: 'deal/lose'; id: string; closed: ClosedDeal }
   | { type: 'milestone/status'; projectId: string; milestoneId: string; status: MilestoneStatus; at: string }
   | { type: 'event/add'; event: CalendarEvent }
+  | { type: 'event/update'; id: string; patch: Partial<CalendarEvent> }
+  | { type: 'event/delete'; id: string }
   | { type: 'settings/update'; patch: Partial<Settings> }
   | { type: 'customer/add'; customer: Customer }
   | { type: 'customer/update'; id: string; patch: Partial<CustomerMeta> }
@@ -251,7 +293,17 @@ export function reducer(state: State, action: Action): State {
     case 'deal/add':
       return { ...state, deals: [action.deal, ...state.deals] };
     case 'deal/update':
-      return { ...state, deals: state.deals.map((d) => (d.id === action.id ? { ...d, ...action.patch } : d)) };
+      if (!state.deals.some((d) => d.id === action.id)) return state;
+      return { ...state, deals: state.deals.map((d) => (d.id === action.id ? { ...d, ...action.patch, id: d.id } : d)) };
+    case 'deal/delete':
+      if (!state.deals.some((d) => d.id === action.id)) return state;
+      // Sus eventos y proyectos se conservan, sin el enlace al deal borrado
+      return {
+        ...state,
+        deals: state.deals.filter((d) => d.id !== action.id),
+        events: state.events.map((e) => (e.dealId === action.id ? { ...e, dealId: undefined } : e)),
+        projects: state.projects.map((p) => (p.dealId === action.id ? { ...p, dealId: undefined } : p)),
+      };
     case 'deal/log':
       return {
         ...state,
@@ -269,8 +321,20 @@ export function reducer(state: State, action: Action): State {
       };
     case 'deal/lose':
       return { ...state, deals: state.deals.filter((d) => d.id !== action.id), lost: [action.closed, ...state.lost] };
+    case 'project/add':
+      if (state.projects.some((p) => p.id === action.project.id) || !action.project.name.trim() || !action.project.company.trim()) return state;
+      return { ...state, projects: [action.project, ...state.projects] };
     case 'project/update':
-      return { ...state, projects: state.projects.map((p) => (p.id === action.id ? { ...p, ...action.patch } : p)) };
+      return { ...state, projects: state.projects.map((p) => (p.id === action.id ? { ...p, ...action.patch, id: p.id } : p)) };
+    case 'project/delete':
+      if (!state.projects.some((p) => p.id === action.id)) return state;
+      // El deal de origen y los eventos se conservan, sin el enlace al proyecto borrado
+      return {
+        ...state,
+        projects: state.projects.filter((p) => p.id !== action.id),
+        deals: state.deals.map((d) => (d.projectId === action.id ? { ...d, projectId: undefined } : d)),
+        events: state.events.map((e) => (e.projectId === action.id ? { ...e, projectId: undefined } : e)),
+      };
     case 'milestone/status': {
       const number = nextInvoiceNumber(state.projects);
       return {
@@ -296,6 +360,16 @@ export function reducer(state: State, action: Action): State {
     }
     case 'event/add':
       return { ...state, events: [...state.events, action.event] };
+    case 'event/update': {
+      const current = state.events.find((e) => e.id === action.id);
+      if (!current) return state;
+      const next: CalendarEvent = { ...current, ...action.patch, id: current.id };
+      if (!next.title.trim()) return state;
+      return { ...state, events: state.events.map((e) => (e.id === action.id ? next : e)) };
+    }
+    case 'event/delete':
+      if (!state.events.some((e) => e.id === action.id)) return state;
+      return { ...state, events: state.events.filter((e) => e.id !== action.id) };
     case 'settings/update': {
       const settings = { ...state.settings, ...action.patch };
       // Cambio inválido (p. ej. plan de pagos que no suma 100): se ignora y el estado no cambia
@@ -359,6 +433,7 @@ function useStoreValue() {
   );
   const addDeal = useCallback((deal: Deal) => dispatch({ type: 'deal/add', deal }), []);
   const updateDeal = useCallback((id: string, patch: Partial<Deal>) => dispatch({ type: 'deal/update', id, patch }), []);
+  const deleteDeal = useCallback((id: string) => dispatch({ type: 'deal/delete', id }), []);
   const logActivity = useCallback(
     (id: string, activity: Omit<Activity, 'id' | 'at'>) =>
       dispatch({ type: 'deal/log', id, activity: { ...activity, id: uid(), at: new Date().toISOString() } }),
@@ -380,6 +455,17 @@ function useStoreValue() {
 
   const updateProject = useCallback((id: string, patch: Partial<Project>) => dispatch({ type: 'project/update', id, patch }), []);
 
+  /** Crea un proyecto manual (sin deal) con el plan de pagos de Ajustes. Devuelve el proyecto creado. */
+  const addProject = useCallback(
+    (input: ProjectInput) => {
+      const project = createProject(input, paymentPlan, `prj-${uid()}`);
+      dispatch({ type: 'project/add', project });
+      return project;
+    },
+    [paymentPlan],
+  );
+  const deleteProject = useCallback((id: string) => dispatch({ type: 'project/delete', id }), []);
+
   const advancePhase = useCallback(
     (project: Project) => {
       const i = PHASES.findIndex((p) => p.id === project.phase);
@@ -397,6 +483,8 @@ function useStoreValue() {
   );
 
   const addEvent = useCallback((event: CalendarEvent) => dispatch({ type: 'event/add', event }), []);
+  const updateEvent = useCallback((id: string, patch: Partial<CalendarEvent>) => dispatch({ type: 'event/update', id, patch }), []);
+  const deleteEvent = useCallback((id: string) => dispatch({ type: 'event/delete', id }), []);
 
   /** Guarda ajustes; devuelve los errores (si hay, no se guarda nada) */
   const updateSettings = useCallback(
@@ -472,10 +560,11 @@ function useStoreValue() {
       ...state,
       /** Historial completo: datos de ejemplo + deals perdidos en esta demo */
       history: historyOf(state),
-      moveDeal, reorderDeal, addDeal, updateDeal, logActivity, handoffDeal, updateProject, advancePhase, setMilestoneStatus, addEvent, loseDeal, resetDemo, clearAll, updateSettings,
+      moveDeal, reorderDeal, addDeal, updateDeal, deleteDeal, logActivity, handoffDeal, addProject, updateProject, deleteProject, advancePhase, setMilestoneStatus,
+      addEvent, updateEvent, deleteEvent, loseDeal, resetDemo, clearAll, updateSettings,
       addCustomer, updateCustomer, deleteCustomer,
     }),
-    [state, moveDeal, reorderDeal, addDeal, updateDeal, logActivity, handoffDeal, updateProject, advancePhase, setMilestoneStatus, addEvent, loseDeal, resetDemo, clearAll, updateSettings, addCustomer, updateCustomer, deleteCustomer],
+    [state, moveDeal, reorderDeal, addDeal, updateDeal, deleteDeal, logActivity, handoffDeal, addProject, updateProject, deleteProject, advancePhase, setMilestoneStatus, addEvent, updateEvent, deleteEvent, loseDeal, resetDemo, clearAll, updateSettings, addCustomer, updateCustomer, deleteCustomer],
   );
 }
 

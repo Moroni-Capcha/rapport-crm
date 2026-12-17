@@ -1,5 +1,5 @@
 import { X } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { SEGMENTS, SERVICES, STAGES, STAGE_BY_ID } from '../../data/stages';
 import { cn, currentCurrency, uid } from '../../lib/format';
@@ -19,6 +19,7 @@ const SERVICE_LIST = Object.values(SERVICES) as Service[];
 
 const EMPTY = {
   company: '',
+  customerId: '',
   project: '',
   contactName: '',
   contactRole: '',
@@ -29,7 +30,7 @@ const EMPTY = {
 
 export function NewLeadModal({ open, initialStage, onClose, onCreate }: NewLeadModalProps) {
   const t = useT();
-  const { settings } = useStore();
+  const { settings, customers, addCustomer } = useStore();
   const me = settings.profile.name;
   // Responsables posibles: el equipo de Ajustes (y yo, aunque no esté en la lista)
   const owners = settings.team.some((m) => m.name === me) ? settings.team.map((m) => m.name) : [me, ...settings.team.map((m) => m.name)];
@@ -38,37 +39,74 @@ export function NewLeadModal({ open, initialStage, onClose, onCreate }: NewLeadM
   const [stage, setStage] = useState<StageId>(initialStage);
   const [services, setServices] = useState<Service[]>([]);
   const [segments, setSegments] = useState<Segment[]>([]);
-  const firstField = useRef<HTMLInputElement>(null);
+  // Cliente: uno del directorio o uno nuevo que se crea junto con el lead
+  const [mode, setMode] = useState<'existing' | 'new'>('new');
+  const [duplicate, setDuplicate] = useState(false);
+  const hasCustomers = customers.length > 0;
 
   useEffect(() => {
     if (!open) return;
     setForm(EMPTY);
+    setMode(hasCustomers ? 'existing' : 'new');
+    setDuplicate(false);
     setOwner(me);
     setServices([]);
     setSegments([]);
     setStage(initialStage);
-    requestAnimationFrame(() => firstField.current?.focus());
+    requestAnimationFrame(() => document.getElementById('lead-company')?.focus());
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [open, initialStage, onClose, me]);
+    // Solo al abrir: crear un cliente mientras está abierto no debe reiniciar el formulario
+  }, [open, initialStage, onClose, me]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!open) return null;
 
   const set = (k: keyof typeof EMPTY) => (e: { target: { value: string } }) => setForm((f) => ({ ...f, [k]: e.target.value }));
   const toggle = <T,>(list: T[], item: T) => (list.includes(item) ? list.filter((x) => x !== item) : [...list, item]);
 
-  const valid = form.company.trim() && form.contactName.trim() && Number(form.value) > 0;
+  const existing = customers.find((c) => c.id === form.customerId);
+  const company = mode === 'existing' ? (existing?.company ?? '') : form.company.trim();
+  const valid = company && form.contactName.trim() && Number(form.value) > 0;
+
+  /** Al elegir un cliente existente se precarga su contacto principal (si hay) */
+  const pickCustomer = (id: string) => {
+    const c = customers.find((x) => x.id === id);
+    setForm((f) => ({
+      ...f,
+      customerId: id,
+      contactName: c?.contact?.name ?? f.contactName,
+      contactRole: c?.contact?.role ?? f.contactRole,
+      email: c?.contact?.email ?? f.email,
+    }));
+    if (c && !segments.length) setSegments([c.segment]);
+  };
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (!valid) return;
+    const contact = { name: form.contactName.trim(), role: form.contactRole.trim() || 'Contacto', email: form.email.trim(), phone: existing?.contact?.phone ?? '' };
+    if (mode === 'new') {
+      const errors = addCustomer({
+        company,
+        industry: '',
+        city: '',
+        website: '',
+        since: new Date().getFullYear(),
+        segment: segments[0] ?? 'smb',
+        contact,
+      });
+      if (errors.length) {
+        setDuplicate(errors.includes('duplicate'));
+        return;
+      }
+    }
     const now = new Date().toISOString();
     onCreate({
       id: `deal-${uid()}`,
-      company: form.company.trim(),
+      company,
       project: form.project.trim() || 'Proyecto por definir',
-      contact: { name: form.contactName.trim(), role: form.contactRole.trim() || 'Contacto', email: form.email.trim(), phone: '' },
+      contact,
       value: Number(form.value),
       probability: STAGE_BY_ID[stage].probability,
       services: services.length ? services : [SERVICES.nextjs],
@@ -104,9 +142,57 @@ export function NewLeadModal({ open, initialStage, onClose, onCreate }: NewLeadM
         </div>
 
         <div className="grid grid-cols-2 gap-x-3 gap-y-4 px-5 py-5">
-          <Field label={t('Empresa *')}>
-            <input ref={firstField} value={form.company} onChange={set('company')} placeholder={t('Ej. Kumo Coffee')} className={inputCls} />
+          <Field label={t('Cliente')} full group>
+            <div className="flex gap-1.5">
+              <Pill on={mode === 'existing'} disabled={!hasCustomers} onClick={() => setMode('existing')}>
+                {t('Cliente existente')}
+              </Pill>
+              <Pill
+                on={mode === 'new'}
+                onClick={() => {
+                  setMode('new');
+                  setDuplicate(false);
+                }}
+              >
+                {t('Cliente nuevo')}
+              </Pill>
+            </div>
           </Field>
+          {mode === 'existing' ? (
+            <Field label={t('Empresa *')}>
+              <select id="lead-company" value={form.customerId} onChange={(e) => pickCustomer(e.target.value)} className={inputCls}>
+                <option value="" className="bg-surface-2">
+                  {t('Elige un cliente…')}
+                </option>
+                {customers.map((c) => (
+                  <option key={c.id} value={c.id} className="bg-surface-2">
+                    {c.company}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          ) : (
+            <Field label={t('Empresa *')}>
+              <input
+                id="lead-company"
+                value={form.company}
+                onChange={(e) => {
+                  set('company')(e);
+                  setDuplicate(false);
+                }}
+                placeholder={t('Ej. Kumo Coffee')}
+                aria-invalid={duplicate}
+                className={cn(inputCls, duplicate && 'border-danger/50')}
+              />
+              {duplicate ? (
+                <span role="alert" className="text-[11px] text-danger">
+                  {t('Ya existe un cliente con ese nombre.')}
+                </span>
+              ) : (
+                <span className="text-[11px] text-fg-subtle">{t('Se agregará al directorio de clientes.')}</span>
+              )}
+            </Field>
+          )}
           <Field label={t('Valor estimado ({c}) *', { c: currentCurrency() })}>
             <input
               value={form.value}
@@ -216,14 +302,15 @@ function Field({ label, full, group, children }: { label: string; full?: boolean
   );
 }
 
-function Pill({ on, onClick, children }: { on: boolean; onClick: () => void; children: ReactNode }) {
+function Pill({ on, onClick, disabled, children }: { on: boolean; onClick: () => void; disabled?: boolean; children: ReactNode }) {
   return (
     <button
       type="button"
       onClick={onClick}
       aria-pressed={on}
+      disabled={disabled}
       className={cn(
-        'h-7 rounded-full border px-2.5 text-xs transition-colors',
+        'h-7 rounded-full border px-2.5 text-xs transition-colors disabled:cursor-not-allowed disabled:opacity-40',
         on ? 'border-ink/20 bg-fg text-canvas' : 'border-line text-fg-muted hover:border-line-strong hover:text-fg',
       )}
     >

@@ -1,6 +1,7 @@
-import { ChevronLeft, ChevronRight, Clock3, MapPin, Plus, Users, X } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { ChevronLeft, ChevronRight, Clock3, MapPin, Pencil, Plus, Trash2, Users, X } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
+import { ConfirmDialog } from '../components/ui/ConfirmDialog';
 import { Avatar, Button, IconButton } from '../components/ui/primitives';
 import { Page, PageHeader, Panel, StatusPill } from '../components/ui/page';
 import { anchorWeek, EVENT_META, startOfWeek } from '../data/events';
@@ -34,11 +35,33 @@ function layoutDay(events: CalendarEvent[]) {
 }
 
 export function ScheduleView({ focus, navigate, notify }: ViewProps) {
-  const { events, deals, addEvent } = useStore();
+  const { events, deals, addEvent, updateEvent, deleteEvent } = useStore();
   const t = useT();
   const [week, setWeek] = useState(0);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
+  const [editing, setEditing] = useState<CalendarEvent | null>(null);
+  const [toDelete, setToDelete] = useState<CalendarEvent | null>(null);
+  const cancelDelete = useCallback(() => setToDelete(null), []);
+  const closeForm = useCallback(() => {
+    setCreating(false);
+    setEditing(null);
+  }, []);
+
+  /** Lleva el calendario a la semana del evento y lo deja seleccionado */
+  const showEvent = (ev: CalendarEvent) => {
+    const d = startOfWeek(new Date(ev.start));
+    setWeek(Math.round((d.getTime() - anchorWeek().getTime()) / (7 * 86_400_000)));
+    setSelectedId(ev.id);
+  };
+
+  const confirmDelete = () => {
+    if (!toDelete) return;
+    deleteEvent(toDelete.id);
+    if (selectedId === toDelete.id) setSelectedId(null);
+    notify(t('Evento eliminado: {title}', { title: t(toDelete.title) }));
+    setToDelete(null);
+  };
   const [now, setNow] = useState(() => new Date());
 
   useEffect(() => {
@@ -197,7 +220,7 @@ export function ScheduleView({ focus, navigate, notify }: ViewProps) {
         {/* Panel lateral */}
         <div className="space-y-3">
           {selected ? (
-            <EventDetail event={selected} onClose={() => setSelectedId(null)} navigate={navigate} />
+            <EventDetail event={selected} onClose={() => setSelectedId(null)} navigate={navigate} onEdit={setEditing} onDelete={setToDelete} />
           ) : (
             <Panel title={t('Hoy')} subtitle={now.toLocaleDateString(currentLocale(), { weekday: 'long', day: 'numeric', month: 'long' })} bodyClass="px-2 pb-2 pt-1">
               {todayEvents.length ? (
@@ -230,20 +253,34 @@ export function ScheduleView({ focus, navigate, notify }: ViewProps) {
         </div>
       </div>
 
-      {creating && (
-        <NewEventModal
+      {(creating || editing) && (
+        <EventFormModal
+          key={editing?.id ?? 'new'}
+          initial={editing}
           defaultDate={week === 0 && now.getDay() >= 1 && now.getDay() <= 5 ? now : monday}
-          onClose={() => setCreating(false)}
-          onCreate={(ev) => {
-            addEvent(ev);
-            setCreating(false);
-            const d = startOfWeek(new Date(ev.start));
-            setWeek(Math.round((d.getTime() - anchorWeek().getTime()) / (7 * 86_400_000)));
-            setSelectedId(ev.id);
-            notify(t('Evento agendado: {title}', { title: t(ev.title) }));
+          onClose={closeForm}
+          onSave={(ev) => {
+            if (editing) {
+              updateEvent(ev.id, ev);
+              notify(t('Evento actualizado: {title}', { title: t(ev.title) }));
+            } else {
+              addEvent(ev);
+              notify(t('Evento agendado: {title}', { title: t(ev.title) }));
+            }
+            closeForm();
+            showEvent(ev);
           }}
         />
       )}
+
+      <ConfirmDialog
+        open={toDelete !== null}
+        title={t('¿Eliminar el evento {title}?', { title: toDelete ? t(toDelete.title) : '' })}
+        description={t('Se quitará del calendario. Esta acción no se puede deshacer.')}
+        confirmLabel={t('Eliminar evento')}
+        onConfirm={confirmDelete}
+        onCancel={cancelDelete}
+      />
     </Page>
   );
 }
@@ -272,7 +309,19 @@ function EventList({ events, onSelect, withDay }: { events: CalendarEvent[]; onS
   );
 }
 
-function EventDetail({ event: e, onClose, navigate }: { event: CalendarEvent; onClose: () => void; navigate: ViewProps['navigate'] }) {
+function EventDetail({
+  event: e,
+  onClose,
+  navigate,
+  onEdit,
+  onDelete,
+}: {
+  event: CalendarEvent;
+  onClose: () => void;
+  navigate: ViewProps['navigate'];
+  onEdit: (e: CalendarEvent) => void;
+  onDelete: (e: CalendarEvent) => void;
+}) {
   const t = useT();
   const meta = EVENT_META[e.type];
   const end = new Date(new Date(e.start).getTime() + e.minutes * 60_000).toISOString();
@@ -280,9 +329,17 @@ function EventDetail({ event: e, onClose, navigate }: { event: CalendarEvent; on
     <section className="animate-pop rounded-2xl border border-line-strong bg-surface-2 p-4">
       <div className="flex items-start justify-between gap-3">
         <StatusPill label={t(meta.label)} dot={meta.dot} />
-        <IconButton label={t('Cerrar detalle')} onClick={onClose}>
-          <X className="size-4" />
-        </IconButton>
+        <span className="flex gap-0.5">
+          <IconButton label={t('Editar evento')} onClick={() => onEdit(e)}>
+            <Pencil className="size-3.5" />
+          </IconButton>
+          <IconButton label={t('Eliminar evento')} onClick={() => onDelete(e)} className="hover:text-danger">
+            <Trash2 className="size-3.5" />
+          </IconButton>
+          <IconButton label={t('Cerrar detalle')} onClick={onClose}>
+            <X className="size-4" />
+          </IconButton>
+        </span>
       </div>
       <h3 className="mt-3 text-[15px] font-semibold leading-snug tracking-tight text-fg">{t(e.title)}</h3>
       <ul className="mt-3 space-y-2 text-[13px] text-fg-muted">
@@ -332,19 +389,32 @@ function EventDetail({ event: e, onClose, navigate }: { event: CalendarEvent; on
 const inputCls =
   'h-9 w-full rounded-lg border border-line bg-surface-2 px-3 text-[13px] text-fg outline-none transition-colors placeholder:text-fg-subtle focus:border-ink/20';
 
-function NewEventModal({ defaultDate, onClose, onCreate }: { defaultDate: Date; onClose: () => void; onCreate: (e: CalendarEvent) => void }) {
-  const { deals } = useStore();
+function EventFormModal({
+  initial,
+  defaultDate,
+  onClose,
+  onSave,
+}: {
+  /** Evento a editar; null = crear uno nuevo */
+  initial: CalendarEvent | null;
+  defaultDate: Date;
+  onClose: () => void;
+  onSave: (e: CalendarEvent) => void;
+}) {
+  const { deals, settings } = useStore();
   const t = useT();
   const pad = (n: number) => String(n).padStart(2, '0');
+  const at = initial ? new Date(initial.start) : defaultDate;
   const [form, setForm] = useState({
-    title: '',
-    type: 'discovery' as EventType,
-    date: `${defaultDate.getFullYear()}-${pad(defaultDate.getMonth() + 1)}-${pad(defaultDate.getDate())}`,
-    time: '10:00',
-    minutes: 60,
-    dealId: '',
-    location: 'Google Meet',
+    title: initial?.title ?? '',
+    type: initial?.type ?? ('discovery' as EventType),
+    date: `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}`,
+    time: initial ? `${pad(at.getHours())}:${pad(at.getMinutes())}` : '10:00',
+    minutes: initial?.minutes ?? 60,
+    dealId: initial?.dealId ?? '',
+    location: initial?.location ?? 'Google Meet',
   });
+  const heading = initial ? t('Editar evento') : t('Nuevo evento');
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
@@ -356,15 +426,20 @@ function NewEventModal({ defaultDate, onClose, onCreate }: { defaultDate: Date; 
     ev.preventDefault();
     const deal = deals.find((d) => d.id === form.dealId);
     const title = form.title.trim() || `${t(EVENT_META[form.type].label)}${deal ? ` · ${deal.company}` : ''}`;
-    onCreate({
-      id: `ev-${uid()}`,
+    // Sin deal, asiste quien usa la app (perfil de Ajustes)
+    const attendeesFor = () => (deal ? [deal.contact.name, deal.owner] : [settings.profile.name]);
+    const dealChanged = (initial?.dealId ?? '') !== form.dealId;
+    onSave({
+      ...initial,
+      id: initial?.id ?? `ev-${uid()}`,
       title,
       type: form.type,
-      company: deal?.company,
+      // Al quitar el deal se quita también su empresa; un evento sin deal conserva la suya (p. ej. de un proyecto)
+      company: deal ? deal.company : initial?.dealId ? undefined : initial?.company,
       dealId: deal?.id,
       start: new Date(`${form.date}T${form.time}:00`).toISOString(),
       minutes: form.minutes,
-      attendees: deal ? [deal.contact.name, deal.owner] : ['Andrea Paz'],
+      attendees: initial && !dealChanged ? initial.attendees : attendeesFor(),
       location: form.location,
     });
   };
@@ -374,9 +449,9 @@ function NewEventModal({ defaultDate, onClose, onCreate }: { defaultDate: Date; 
   return (
     <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto p-4 pt-[10vh]">
       <div className="animate-fade-in fixed inset-0 bg-scrim/55 backdrop-blur-[2px]" onClick={onClose} />
-      <form onSubmit={submit} role="dialog" aria-modal="true" aria-label={t('Nuevo evento')} className="animate-pop relative w-full max-w-[480px] rounded-2xl border border-line-strong bg-surface shadow-2xl shadow-shade/60">
+      <form onSubmit={submit} role="dialog" aria-modal="true" aria-label={heading} className="animate-pop relative w-full max-w-[480px] rounded-2xl border border-line-strong bg-surface shadow-2xl shadow-shade/60">
         <div className="flex items-center justify-between border-b border-line px-5 py-4">
-          <h2 className="text-[15px] font-semibold text-fg">{t('Nuevo evento')}</h2>
+          <h2 className="text-[15px] font-semibold text-fg">{heading}</h2>
           <IconButton label={t('Cerrar')} type="button" onClick={onClose}>
             <X className="size-4" />
           </IconButton>
@@ -430,7 +505,7 @@ function NewEventModal({ defaultDate, onClose, onCreate }: { defaultDate: Date; 
             {t('Cancelar')}
           </Button>
           <Button type="submit" variant="primary">
-            {t('Agendar')}
+            {initial ? t('Guardar cambios') : t('Agendar')}
           </Button>
         </div>
       </form>

@@ -1,22 +1,56 @@
-import { ArrowRight, CalendarDays, Check, Clock3, Send, Users } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
-import { Avatar, Button, ServiceTag } from '../components/ui/primitives';
+import { ArrowRight, CalendarDays, Check, Clock3, Pencil, Plus, Send, Trash2, Users, X } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import type { FormEvent, ReactNode } from 'react';
+import { ConfirmDialog } from '../components/ui/ConfirmDialog';
+import { Avatar, Button, IconButton, ServiceTag } from '../components/ui/primitives';
 import { Drawer, DrawerSection, Kpi, Page, PageHeader, Progress, Segmented, StatusPill } from '../components/ui/page';
 import { HEALTH_META, PHASES } from '../data/projects';
-import { cn, daysUntil, formatCurrency, formatShortDate } from '../lib/format';
-import { useStore } from '../store/AppStore';
+import { cn, currentCurrency, daysFromNow, daysUntil, formatCurrency, formatShortDate } from '../lib/format';
+import { rescaleMilestones, useStore } from '../store/AppStore';
+import type { ProjectInput } from '../store/AppStore';
 import { INVOICE_META, invoiceStatus } from '../store/selectors';
-import type { Health, Project } from '../types';
+import type { Health, Project, ProjectPhase } from '../types';
 import type { ViewProps } from './types';
 import { currentLocale, useT } from '../lib/i18n';
 
 type Filter = 'all' | Health;
 
+/** Formulario: null = cerrado, 'new' = crear, o el proyecto a editar */
+type FormTarget = null | 'new' | Project;
+
 export function ProjectsView({ focus, navigate, notify }: ViewProps) {
-  const { projects } = useStore();
+  const { projects, addProject, updateProject, deleteProject } = useStore();
   const t = useT();
   const [filter, setFilter] = useState<Filter>('all');
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [form, setForm] = useState<FormTarget>(null);
+  const [toDelete, setToDelete] = useState<Project | null>(null);
+  const closeForm = useCallback(() => setForm(null), []);
+  const cancelDelete = useCallback(() => setToDelete(null), []);
+  const editing = form && form !== 'new' ? form : null;
+
+  const save = (input: ProjectInput) => {
+    if (editing) {
+      updateProject(editing.id, {
+        ...input,
+        milestones: input.value !== editing.value ? rescaleMilestones(editing.milestones, input.value) : editing.milestones,
+      });
+      notify(t('Proyecto actualizado · {name}', { name: input.name }));
+    } else {
+      const project = addProject(input);
+      setSelectedId(project.id);
+      notify(t('Proyecto creado · {name}', { name: input.name }));
+    }
+    setForm(null);
+  };
+
+  const confirmDelete = () => {
+    if (!toDelete) return;
+    deleteProject(toDelete.id);
+    if (selectedId === toDelete.id) setSelectedId(null);
+    notify(t('Proyecto eliminado · {name}', { name: t(toDelete.name) }));
+    setToDelete(null);
+  };
 
   useEffect(() => {
     if (focus?.projectId) setSelectedId(focus.projectId);
@@ -59,17 +93,22 @@ export function ProjectsView({ focus, navigate, notify }: ViewProps) {
         eyebrow="Projects · Delivery"
         title={t('Proyectos en curso')}
         actions={
-          <Segmented<Filter>
-            label={t('Filtrar por salud')}
-            value={filter}
-            onChange={setFilter}
-            options={[
-              { id: 'all', label: t('Todos'), count: counts.all },
-              { id: 'on-track', label: t('En tiempo'), count: counts['on-track'] },
-              { id: 'at-risk', label: t('En riesgo'), count: counts['at-risk'] },
-              { id: 'delayed', label: t('Atrasados'), count: counts.delayed },
-            ]}
-          />
+          <>
+            <Segmented<Filter>
+              label={t('Filtrar por salud')}
+              value={filter}
+              onChange={setFilter}
+              options={[
+                { id: 'all', label: t('Todos'), count: counts.all },
+                { id: 'on-track', label: t('En tiempo'), count: counts['on-track'] },
+                { id: 'at-risk', label: t('En riesgo'), count: counts['at-risk'] },
+                { id: 'delayed', label: t('Atrasados'), count: counts.delayed },
+              ]}
+            />
+            <Button variant="primary" onClick={() => setForm('new')}>
+              <Plus className="size-3.5" /> {t('Nuevo proyecto')}
+            </Button>
+          </>
         }
       />
 
@@ -81,7 +120,14 @@ export function ProjectsView({ focus, navigate, notify }: ViewProps) {
       </div>
 
       {visible.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-line py-16 text-center text-[13px] text-fg-subtle">{t('No hay proyectos con este estado.')}</div>
+        <div className="flex flex-col items-center gap-3 rounded-2xl border border-dashed border-line py-16 text-center text-[13px] text-fg-subtle">
+          {projects.length === 0 ? t('Aún no hay proyectos. Crea uno a mano o pasa un deal ganado a Projects.') : t('No hay proyectos con este estado.')}
+          {projects.length === 0 && (
+            <Button variant="outline" onClick={() => setForm('new')}>
+              <Plus className="size-3.5" /> {t('Nuevo proyecto')}
+            </Button>
+          )}
+        </div>
       ) : (
         <div className="grid gap-3 md:grid-cols-2 2xl:grid-cols-3">
           {visible.map((p) => (
@@ -90,7 +136,26 @@ export function ProjectsView({ focus, navigate, notify }: ViewProps) {
         </div>
       )}
 
-      <ProjectDrawer project={selected} onClose={() => setSelectedId(null)} navigate={navigate} notify={notify} />
+      {/* Oculto mientras hay un formulario o confirmación encima: así Esc cierra solo lo de arriba */}
+      <ProjectDrawer
+        project={form || toDelete ? null : selected}
+        onClose={() => setSelectedId(null)}
+        navigate={navigate}
+        notify={notify}
+        onEdit={setForm}
+        onDelete={setToDelete}
+      />
+
+      {form && <ProjectFormModal key={editing?.id ?? 'new'} initial={editing} onSave={save} onClose={closeForm} />}
+
+      <ConfirmDialog
+        open={toDelete !== null}
+        title={t('¿Eliminar el proyecto {name}?', { name: toDelete ? t(toDelete.name) : '' })}
+        description={t('Se borrarán el proyecto y sus hitos de pago y facturas. El deal de origen y los eventos se conservan. Esta acción no se puede deshacer.')}
+        confirmLabel={t('Eliminar proyecto')}
+        onConfirm={confirmDelete}
+        onCancel={cancelDelete}
+      />
     </Page>
   );
 }
@@ -194,11 +259,15 @@ function ProjectDrawer({
   onClose,
   navigate,
   notify,
+  onEdit,
+  onDelete,
 }: {
   project: Project | null;
   onClose: () => void;
   navigate: ViewProps['navigate'];
   notify: ViewProps['notify'];
+  onEdit: (p: Project) => void;
+  onDelete: (p: Project) => void;
 }) {
   const { updateProject, advancePhase, setMilestoneStatus, settings } = useStore();
   const t = useT();
@@ -243,6 +312,14 @@ function ProjectDrawer({
           <Button variant="ghost" onClick={() => navigate('Customers', { company: p.company })}>
             {t('Ver cliente')}
           </Button>
+          <span className="ml-auto flex gap-2">
+            <Button variant="ghost" onClick={() => onDelete(p)} className="hover:text-danger">
+              <Trash2 className="size-3.5" /> {t('Eliminar')}
+            </Button>
+            <Button variant="outline" onClick={() => onEdit(p)}>
+              <Pencil className="size-3.5" /> {t('Editar')}
+            </Button>
+          </span>
         </div>
       }
     >
@@ -418,5 +495,210 @@ function ProjectDrawer({
         </div>
       </DrawerSection>
     </Drawer>
+  );
+}
+
+/* ───────────────────────── Formulario (crear / editar) ───────────────────────── */
+
+const inputCls =
+  'h-9 w-full rounded-lg border border-line bg-surface-2 px-3 text-[13px] text-fg outline-none transition-colors placeholder:text-fg-subtle focus:border-ink/20 focus:bg-surface-3';
+
+const pad = (n: number) => String(n).padStart(2, '0');
+/** ISO → valor de <input type="date"> en hora local */
+const toDateInput = (iso: string) => {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? '' : `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+};
+/** Fecha del formulario → ISO; si no cambió, se conserva la original (sin correr la hora) */
+const fromDateInput = (value: string, original?: string) =>
+  original && toDateInput(original) === value ? original : new Date(`${value}T12:00:00`).toISOString();
+
+type ProjectFormError = 'name' | 'company' | 'value' | 'dates';
+
+function ProjectFormModal({ initial, onSave, onClose }: { initial: Project | null; onSave: (input: ProjectInput) => void; onClose: () => void }) {
+  const { settings, customers } = useStore();
+  const t = useT();
+  const me = settings.profile.name;
+  const [f, setF] = useState(() => ({
+    name: initial?.name ?? '',
+    company: initial?.company ?? '',
+    value: initial ? String(initial.value) : '',
+    phase: initial?.phase ?? ('discovery' as ProjectPhase),
+    health: initial?.health ?? ('on-track' as Health),
+    lead: initial?.lead ?? (settings.team.some((m) => m.name === me) ? me : (settings.team[0]?.name ?? me)),
+    team: initial?.team ?? [],
+    start: toDateInput(initial?.startAt ?? new Date().toISOString()),
+    due: toDateInput(initial?.dueAt ?? daysFromNow(90)),
+  }));
+  const [errors, setErrors] = useState<ProjectFormError[]>([]);
+  const title = initial ? t('Editar proyecto') : t('Nuevo proyecto');
+
+  useEffect(() => {
+    const onKey = (ev: KeyboardEvent) => ev.key === 'Escape' && onClose();
+    window.addEventListener('keydown', onKey);
+    requestAnimationFrame(() => document.getElementById('prj-name')?.focus());
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
+  // Personas elegibles: el equipo de Ajustes + quienes ya están asignados aunque no figuren ahí
+  const teamNames = settings.team.map((m) => m.name);
+  const leadOptions = teamNames.includes(f.lead) ? teamNames : [f.lead, ...teamNames];
+  const memberOptions = [...new Set([...teamNames, ...f.team])].filter((n) => n !== f.lead);
+
+  const set = (k: 'name' | 'company' | 'value' | 'start' | 'due') => (ev: { target: { value: string } }) => setF((x) => ({ ...x, [k]: ev.target.value }));
+
+  const submit = (ev: FormEvent) => {
+    ev.preventDefault();
+    const found: ProjectFormError[] = [];
+    if (!f.name.trim()) found.push('name');
+    if (!f.company.trim()) found.push('company');
+    if (!(Number(f.value) > 0)) found.push('value');
+    if (!f.start || !f.due || f.due < f.start) found.push('dates');
+    setErrors(found);
+    if (found.length) return;
+    onSave({
+      name: f.name.trim(),
+      company: f.company.trim(),
+      value: Number(f.value),
+      phase: f.phase,
+      health: f.health,
+      lead: f.lead,
+      team: f.team.filter((n) => n !== f.lead),
+      startAt: fromDateInput(f.start, initial?.startAt),
+      dueAt: fromDateInput(f.due, initial?.dueAt),
+    });
+  };
+
+  const errorText: Record<ProjectFormError, string> = {
+    name: t('El proyecto necesita un nombre.'),
+    company: t('Elige o escribe el cliente.'),
+    value: t('El valor debe ser mayor que 0.'),
+    dates: t('La entrega no puede ser antes del inicio.'),
+  };
+
+  return (
+    <div className="fixed inset-0 z-[60] flex items-start justify-center overflow-y-auto p-4 pt-[8vh]">
+      <div className="animate-fade-in fixed inset-0 bg-scrim/55 backdrop-blur-[2px]" onClick={onClose} />
+      <form
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
+        onSubmit={submit}
+        noValidate
+        className="animate-pop relative w-full max-w-[600px] rounded-2xl border border-line-strong bg-surface shadow-2xl shadow-shade/60"
+      >
+        <div className="flex items-start justify-between border-b border-line px-5 py-4">
+          <div>
+            <h2 className="text-[15px] font-semibold text-fg">{title}</h2>
+            {!initial && <p className="text-xs text-fg-subtle">{t('Proyecto sin deal asociado; los hitos salen del plan de pagos de Ajustes.')}</p>}
+          </div>
+          <IconButton type="button" label={t('Cerrar')} onClick={onClose}>
+            <X className="size-4" />
+          </IconButton>
+        </div>
+
+        <div className="space-y-4 px-5 py-4">
+          {errors.length > 0 && (
+            <ul role="alert" className="space-y-1 rounded-xl border border-danger/40 px-4 py-3 text-[13px] text-danger">
+              {errors.map((er) => (
+                <li key={er}>{errorText[er]}</li>
+              ))}
+            </ul>
+          )}
+          <div className="grid gap-3 sm:grid-cols-2">
+            <FormField id="prj-name" label={t('Nombre del proyecto')} full error={errors.includes('name')}>
+              <input id="prj-name" value={f.name} onChange={set('name')} placeholder={t('Ej. MVP para Startup, Migración a la nube…')} className={inputCls} />
+            </FormField>
+            <FormField id="prj-company" label={t('Cliente')} error={errors.includes('company')}>
+              <input id="prj-company" list="prj-companies" value={f.company} onChange={set('company')} className={inputCls} />
+              <datalist id="prj-companies">
+                {customers.map((c) => (
+                  <option key={c.id} value={c.company} />
+                ))}
+              </datalist>
+            </FormField>
+            <FormField id="prj-value" label={t('Valor ({c})', { c: currentCurrency() })} error={errors.includes('value')}>
+              <input id="prj-value" type="number" min={0} step={500} value={f.value} onChange={set('value')} className={cn(inputCls, 'tabular')} />
+            </FormField>
+            <FormField id="prj-phase" label={t('Fase')}>
+              <select id="prj-phase" value={f.phase} onChange={(ev) => setF((x) => ({ ...x, phase: ev.target.value as ProjectPhase }))} className={inputCls}>
+                {PHASES.map((ph) => (
+                  <option key={ph.id} value={ph.id} className="bg-surface-2">
+                    {t(ph.name)}
+                  </option>
+                ))}
+              </select>
+            </FormField>
+            <FormField id="prj-health" label={t('Estado de salud')}>
+              <select id="prj-health" value={f.health} onChange={(ev) => setF((x) => ({ ...x, health: ev.target.value as Health }))} className={inputCls}>
+                {(Object.keys(HEALTH_META) as Health[]).map((h) => (
+                  <option key={h} value={h} className="bg-surface-2">
+                    {t(HEALTH_META[h].label)}
+                  </option>
+                ))}
+              </select>
+            </FormField>
+            <FormField id="prj-start" label={t('Inicio')} error={errors.includes('dates')}>
+              <input id="prj-start" type="date" value={f.start} onChange={set('start')} className={inputCls} />
+            </FormField>
+            <FormField id="prj-due" label={t('Entrega')} error={errors.includes('dates')}>
+              <input id="prj-due" type="date" value={f.due} onChange={set('due')} className={inputCls} />
+            </FormField>
+            <FormField id="prj-lead" label="Project lead" full>
+              <select id="prj-lead" value={f.lead} onChange={(ev) => setF((x) => ({ ...x, lead: ev.target.value }))} className={inputCls}>
+                {leadOptions.map((n) => (
+                  <option key={n} value={n} className="bg-surface-2">
+                    {n}
+                  </option>
+                ))}
+              </select>
+            </FormField>
+          </div>
+          <div role="group" aria-label={t('Equipo')} className="flex flex-col gap-1.5">
+            <span className="text-xs font-medium text-fg-muted">{t('Equipo')}</span>
+            <div className="flex flex-wrap gap-1.5">
+              {memberOptions.map((n) => {
+                const on = f.team.includes(n);
+                return (
+                  <button
+                    key={n}
+                    type="button"
+                    aria-pressed={on}
+                    onClick={() => setF((x) => ({ ...x, team: on ? x.team.filter((m) => m !== n) : [...x.team, n] }))}
+                    className={cn(
+                      'flex h-7 items-center gap-1.5 rounded-full border pl-1 pr-2.5 text-xs transition-colors',
+                      on ? 'border-ink/20 bg-ink/[0.08] text-fg' : 'border-line text-fg-subtle hover:text-fg-muted',
+                    )}
+                  >
+                    <Avatar name={n} size="xs" />
+                    {n}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+
+        <div className="flex justify-end gap-2 border-t border-line px-5 py-3.5">
+          <Button type="button" variant="ghost" onClick={onClose}>
+            {t('Cancelar')}
+          </Button>
+          <Button type="submit" variant="primary">
+            {initial ? t('Guardar cambios') : t('Crear proyecto')}
+          </Button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+function FormField({ id, label, full, error, children }: { id: string; label: string; full?: boolean; error?: boolean; children: ReactNode }) {
+  return (
+    <div className={cn('flex min-w-0 flex-col gap-1.5', full && 'sm:col-span-2', error && '[&_input]:border-danger/50')}>
+      <label htmlFor={id} className="text-xs font-medium text-fg-muted">
+        {label}
+      </label>
+      {children}
+    </div>
   );
 }

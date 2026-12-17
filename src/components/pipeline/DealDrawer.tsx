@@ -1,12 +1,13 @@
-import { ArrowRight, Calendar, Check, CircleX, FileText, Mail, Phone, Rocket, Tag, UserRound, X } from 'lucide-react';
-import { useEffect, useState } from 'react';
-import type { ReactNode } from 'react';
+import { ArrowRight, Calendar, Check, CircleX, FileText, Mail, Pencil, Phone, Rocket, Tag, Trash2, UserRound, X } from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
+import type { FormEvent, ReactNode } from 'react';
 import { LOSS_REASONS } from '../../data/history';
-import { SEGMENTS, STAGES, STAGE_BY_ID, TOUCH_LABEL } from '../../data/stages';
-import { cn, formatCurrency, formatDate, formatRelative } from '../../lib/format';
+import { SEGMENTS, SERVICES, STAGES, STAGE_BY_ID, TOUCH_LABEL } from '../../data/stages';
+import { cn, currentCurrency, formatCurrency, formatDate, formatRelative } from '../../lib/format';
 import { proposalNumber, quoteTotals } from '../../lib/quote';
 import { useStore } from '../../store/AppStore';
-import type { Deal, StageId, TouchType } from '../../types';
+import type { Deal, Priority, Segment, Service, StageId, TouchType } from '../../types';
+import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { Avatar, Button, IconButton, ServiceTag } from '../ui/primitives';
 import { TOUCH_ICON } from './DealCard';
 import { useT } from '../../lib/i18n';
@@ -25,8 +26,11 @@ interface DealDrawerProps {
 
 export function DealDrawer({ deal, onClose, onMove, onUpdate, onLog, onHandoff, onLose, onQuote, onPreview }: DealDrawerProps) {
   const t = useT();
-  const { settings } = useStore();
+  const { settings, customers, deleteDeal } = useStore();
   const [notes, setNotes] = useState('');
+  const [editing, setEditing] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const cancelDelete = useCallback(() => setConfirmDelete(false), []);
   const [logType, setLogType] = useState<TouchType>('call');
   const [logText, setLogText] = useState('');
   // Flujo de pérdida: null = cerrado, '' = abierto sin motivo elegido
@@ -36,6 +40,8 @@ export function DealDrawer({ deal, onClose, onMove, onUpdate, onLog, onHandoff, 
     setNotes(deal?.notes ?? '');
     setLogText('');
     setLossReason(null);
+    setEditing(false);
+    setConfirmDelete(false);
   }, [deal?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
@@ -75,11 +81,31 @@ export function DealDrawer({ deal, onClose, onMove, onUpdate, onLog, onHandoff, 
             <h2 className="truncate text-base font-semibold tracking-tight text-fg">{deal.company}</h2>
             <p className="truncate text-[13px] text-fg-subtle">{t(deal.project)}</p>
           </div>
+          {!editing && (
+            <IconButton label={t('Editar deal')} onClick={() => setEditing(true)}>
+              <Pencil className="size-4" />
+            </IconButton>
+          )}
+          <IconButton label={t('Eliminar deal')} onClick={() => setConfirmDelete(true)} className="hover:text-danger">
+            <Trash2 className="size-4" />
+          </IconButton>
           <IconButton label={t('Cerrar')} onClick={onClose}>
             <X className="size-4" />
           </IconButton>
         </div>
 
+        {editing ? (
+          <DealEditForm
+            deal={deal}
+            owners={settings.team.map((m) => m.name)}
+            companies={customers.map((c) => c.company)}
+            onCancel={() => setEditing(false)}
+            onSave={(patch) => {
+              onUpdate(deal.id, patch);
+              setEditing(false);
+            }}
+          />
+        ) : (
         <div className="scroll-thin flex-1 overflow-y-auto">
           {/* Valor + etapa */}
           <section className="space-y-4 px-5 py-5">
@@ -359,6 +385,7 @@ export function DealDrawer({ deal, onClose, onMove, onUpdate, onLog, onHandoff, 
             <p className="mt-1.5 text-[11px] text-fg-subtle">{t('Se guarda al salir del campo.')}</p>
           </Section>
         </div>
+        )}
 
         {/* Footer: stage label */}
         <div className="flex items-center gap-2 border-t border-line px-5 py-3 text-[11px] text-fg-subtle">
@@ -367,7 +394,239 @@ export function DealDrawer({ deal, onClose, onMove, onUpdate, onLog, onHandoff, 
           <span className="ml-auto">ID {deal.id}</span>
         </div>
       </aside>
+
+      <ConfirmDialog
+        open={confirmDelete}
+        title={t('¿Eliminar el deal de {name}?', { name: deal.company })}
+        description={t('Sale del pipeline sin registrarse como perdido. Sus eventos y proyectos se conservan. Esta acción no se puede deshacer.')}
+        confirmLabel={t('Eliminar deal')}
+        onConfirm={() => {
+          setConfirmDelete(false);
+          deleteDeal(deal.id);
+          onClose();
+        }}
+        onCancel={cancelDelete}
+      />
     </div>
+  );
+}
+
+/* ── Edición completa del deal ──────────────────────────────────────────────────── */
+
+const SERVICE_LIST = Object.values(SERVICES) as Service[];
+
+const inputCls =
+  'h-9 w-full rounded-lg border border-line bg-surface-2 px-3 text-[13px] text-fg outline-none transition-colors placeholder:text-fg-subtle focus:border-ink/20 focus:bg-surface-3';
+
+interface EditState {
+  company: string;
+  project: string;
+  value: string;
+  contactName: string;
+  contactRole: string;
+  contactEmail: string;
+  contactPhone: string;
+  source: string;
+  nextStep: string;
+  owner: string;
+  priority: Priority;
+  services: Service[];
+  segments: Segment[];
+}
+
+function DealEditForm({
+  deal,
+  owners,
+  companies,
+  onSave,
+  onCancel,
+}: {
+  deal: Deal;
+  owners: string[];
+  companies: string[];
+  onSave: (patch: Partial<Deal>) => void;
+  onCancel: () => void;
+}) {
+  const t = useT();
+  const [f, setF] = useState<EditState>(() => ({
+    company: deal.company,
+    project: deal.project,
+    value: String(deal.value),
+    contactName: deal.contact.name,
+    contactRole: deal.contact.role,
+    contactEmail: deal.contact.email,
+    contactPhone: deal.contact.phone,
+    source: deal.source,
+    nextStep: deal.nextStep ?? '',
+    owner: deal.owner,
+    priority: deal.priority,
+    // Misma referencia que el catálogo para que los botones se marquen
+    services: deal.services.map((s) => SERVICE_LIST.find((x) => x.label === s.label) ?? s),
+    segments: deal.segments,
+  }));
+  const [submitted, setSubmitted] = useState(false);
+  const set = (k: keyof EditState) => (e: { target: { value: string } }) => setF((x) => ({ ...x, [k]: e.target.value }));
+  const toggle = <T,>(list: T[], item: T) => (list.includes(item) ? list.filter((x) => x !== item) : [...list, item]);
+  // El responsable actual sigue elegible aunque ya no esté en el equipo
+  const ownerOptions = owners.includes(deal.owner) ? owners : [deal.owner, ...owners];
+  const serviceOptions = [...SERVICE_LIST, ...f.services.filter((s) => !SERVICE_LIST.includes(s))];
+
+  const errors = [
+    !f.company.trim() && t('La empresa es obligatoria.'),
+    !f.contactName.trim() && t('El contacto necesita un nombre.'),
+    !(Number(f.value) > 0) && t('El valor debe ser mayor que 0.'),
+    !f.services.length && t('Elige al menos un servicio.'),
+    !f.segments.length && t('Elige al menos un segmento.'),
+  ].filter((e): e is string => Boolean(e));
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    setSubmitted(true);
+    if (errors.length) return;
+    onSave({
+      company: f.company.trim(),
+      project: f.project.trim() || 'Proyecto por definir',
+      value: Number(f.value),
+      contact: { name: f.contactName.trim(), role: f.contactRole.trim(), email: f.contactEmail.trim(), phone: f.contactPhone.trim() },
+      source: f.source.trim() || 'Manual',
+      nextStep: f.nextStep.trim() || undefined,
+      owner: f.owner,
+      priority: f.priority,
+      services: f.services,
+      segments: f.segments,
+    });
+  };
+
+  return (
+    <form onSubmit={submit} noValidate aria-label={t('Editar deal')} className="flex min-h-0 flex-1 flex-col">
+      <div className="scroll-thin flex-1 space-y-4 overflow-y-auto px-5 py-5">
+        {submitted && errors.length > 0 && (
+          <ul role="alert" className="space-y-1 rounded-xl border border-danger/40 px-4 py-3 text-[13px] text-danger">
+            {errors.map((e) => (
+              <li key={e}>{e}</li>
+            ))}
+          </ul>
+        )}
+        <div className="grid grid-cols-2 gap-3">
+          <EditField id="deal-edit-company" label={t('Empresa *')} full>
+            <input id="deal-edit-company" list="deal-edit-companies" value={f.company} onChange={set('company')} className={inputCls} />
+            <datalist id="deal-edit-companies">
+              {companies.map((c) => (
+                <option key={c} value={c} />
+              ))}
+            </datalist>
+          </EditField>
+          <EditField id="deal-edit-project" label={t('Proyecto')} full>
+            <input id="deal-edit-project" value={f.project} onChange={set('project')} className={inputCls} />
+          </EditField>
+          <EditField id="deal-edit-value" label={t('Valor estimado ({c}) *', { c: currentCurrency() })}>
+            <input id="deal-edit-value" type="number" min={0} step={500} value={f.value} onChange={set('value')} className={cn(inputCls, 'tabular')} />
+          </EditField>
+          <EditField id="deal-edit-owner" label={t('Responsable')}>
+            <select id="deal-edit-owner" value={f.owner} onChange={set('owner')} className={inputCls}>
+              {ownerOptions.map((n) => (
+                <option key={n} value={n} className="bg-surface-2">
+                  {n}
+                </option>
+              ))}
+            </select>
+          </EditField>
+          <EditField id="deal-edit-contact-name" label={t('Contacto *')}>
+            <input id="deal-edit-contact-name" value={f.contactName} onChange={set('contactName')} className={inputCls} />
+          </EditField>
+          <EditField id="deal-edit-contact-role" label={t('Cargo')}>
+            <input id="deal-edit-contact-role" value={f.contactRole} onChange={set('contactRole')} className={inputCls} />
+          </EditField>
+          <EditField id="deal-edit-contact-email" label="Email">
+            <input id="deal-edit-contact-email" type="email" value={f.contactEmail} onChange={set('contactEmail')} className={inputCls} />
+          </EditField>
+          <EditField id="deal-edit-contact-phone" label={t('Teléfono')}>
+            <input id="deal-edit-contact-phone" type="tel" value={f.contactPhone} onChange={set('contactPhone')} className={inputCls} />
+          </EditField>
+          <EditField id="deal-edit-source" label={t('Fuente')}>
+            <input id="deal-edit-source" value={f.source} onChange={set('source')} className={inputCls} />
+          </EditField>
+          <EditField id="deal-edit-next" label={t('Próximo paso')}>
+            <input id="deal-edit-next" value={f.nextStep} onChange={set('nextStep')} className={inputCls} />
+          </EditField>
+        </div>
+
+        <div role="group" aria-label={t('Prioridad')} className="flex flex-col gap-1.5">
+          <span className="text-xs font-medium text-fg-muted">{t('Prioridad')}</span>
+          <div className="flex gap-1.5">
+            {(['alta', 'media', 'baja'] as Priority[]).map((p) => (
+              <Chip key={p} on={f.priority === p} onClick={() => setF((x) => ({ ...x, priority: p }))}>
+                {t(p[0]!.toUpperCase() + p.slice(1))}
+              </Chip>
+            ))}
+          </div>
+        </div>
+        <div role="group" aria-label={t('Servicios')} className="flex flex-col gap-1.5">
+          <span className="text-xs font-medium text-fg-muted">{t('Servicios')}</span>
+          <div className="flex flex-wrap gap-1.5">
+            {serviceOptions.map((s) => {
+              const on = f.services.includes(s);
+              return (
+                <button
+                  key={s.label}
+                  type="button"
+                  onClick={() => setF((x) => ({ ...x, services: toggle(x.services, s) }))}
+                  aria-pressed={on}
+                  className={cn('rounded-md transition-opacity', on ? 'opacity-100 ring-1 ring-ink/30' : 'opacity-60 hover:opacity-100')}
+                >
+                  <ServiceTag service={s} />
+                </button>
+              );
+            })}
+          </div>
+        </div>
+        <div role="group" aria-label={t('Segmento')} className="flex flex-col gap-1.5">
+          <span className="text-xs font-medium text-fg-muted">{t('Segmento')}</span>
+          <div className="flex flex-wrap gap-1.5">
+            {SEGMENTS.map((s) => (
+              <Chip key={s.id} on={f.segments.includes(s.id)} onClick={() => setF((x) => ({ ...x, segments: toggle(x.segments, s.id) }))}>
+                {t(s.label)}
+              </Chip>
+            ))}
+          </div>
+        </div>
+      </div>
+      <div className="flex justify-end gap-2 border-t border-line px-5 py-3">
+        <Button type="button" variant="ghost" onClick={onCancel}>
+          {t('Cancelar')}
+        </Button>
+        <Button type="submit" variant="primary">
+          {t('Guardar cambios')}
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+function EditField({ id, label, full, children }: { id: string; label: string; full?: boolean; children: ReactNode }) {
+  return (
+    <div className={cn('flex min-w-0 flex-col gap-1.5', full && 'col-span-2')}>
+      <label htmlFor={id} className="text-xs font-medium text-fg-muted">
+        {label}
+      </label>
+      {children}
+    </div>
+  );
+}
+
+function Chip({ on, onClick, children }: { on: boolean; onClick: () => void; children: ReactNode }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={on}
+      className={cn(
+        'h-7 rounded-full border px-2.5 text-xs transition-colors',
+        on ? 'border-ink/20 bg-fg text-canvas' : 'border-line text-fg-muted hover:border-line-strong hover:text-fg',
+      )}
+    >
+      {children}
+    </button>
   );
 }
 
