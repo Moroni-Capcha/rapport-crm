@@ -1,10 +1,11 @@
-import type { CustomerMeta } from '../types';
+import type { Customer, CustomerMeta } from '../types';
 
 /**
- * Metadatos de empresa. Incluye clientes históricos (con proyectos y facturas)
- * y las empresas que hoy están en el pipeline.
+ * Clientes de ejemplo: solo se usan para inicializar (o restablecer) el store,
+ * donde los clientes son editables. Incluye clientes históricos (con proyectos y
+ * facturas) y las empresas que hoy están en el pipeline.
  */
-export const CUSTOMERS: CustomerMeta[] = [
+const SEED: CustomerMeta[] = [
   // ── Clientes con proyectos ─────────────────────────────────────
   { company: 'Inca Pay', industry: 'Fintech', city: 'Lima', website: 'incapay.pe', since: 2023, segment: 'enterprise',
     contact: { name: 'Fernando Arce', role: 'CTO', email: 'fernando@incapay.pe', phone: '+51 987 210 445' } },
@@ -43,4 +44,4 @@ export const CUSTOMERS: CustomerMeta[] = [
   { company: 'Andes Retail Group', industry: 'Retail', city: 'Lima', website: 'andesretail.com', since: 2026, segment: 'enterprise' },
 ];
 
-export const CUSTOMER_BY_NAME = Object.fromEntries(CUSTOMERS.map((c) => [c.company, c])) as Record<string, CustomerMeta>;
+export const SEED_CUSTOMERS: Customer[] = SEED.map((c, i) => ({ id: `cus-${i + 1}`, ...c }));

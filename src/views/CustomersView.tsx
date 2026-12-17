@@ -1,19 +1,21 @@
-import { ArrowDown, ArrowUp, Globe, Mail, MapPin, Phone, Search } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
-import { Avatar } from '../components/ui/primitives';
+import { ArrowDown, ArrowUp, Building2, Globe, Mail, MapPin, Pencil, Phone, Plus, Search, Trash2, X } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import type { FormEvent, ReactNode } from 'react';
+import { ConfirmDialog } from '../components/ui/ConfirmDialog';
+import { Avatar, Button, IconButton } from '../components/ui/primitives';
 import { Drawer, DrawerSection, Kpi, Page, PageHeader, Progress, Segmented, StatusPill, Td, Th } from '../components/ui/page';
-import { CUSTOMERS } from '../data/customers';
 import { HEALTH_META } from '../data/projects';
 import { SEGMENTS, STAGE_BY_ID } from '../data/stages';
 import { cn, formatCurrency, formatPercent, formatRelative, formatShortDate } from '../lib/format';
 import { useStore } from '../store/AppStore';
+import type { CustomerError } from '../store/AppStore';
 import { INVOICE_META, invoicesOf, lastTouch } from '../store/selectors';
-import type { ClosedDeal, Contact, CustomerMeta, Deal, Project } from '../types';
+import type { ClosedDeal, Contact, Customer, CustomerMeta, Deal, Project, Segment } from '../types';
 import type { InvoiceRow } from '../store/selectors';
 import type { ViewProps } from './types';
 import { useT } from '../lib/i18n';
 
-interface CustomerRow extends CustomerMeta {
+interface CustomerRow extends Customer {
   status: 'client' | 'prospect';
   ltv: number;
   openPipeline: number;
@@ -30,22 +32,30 @@ type Filter = 'all' | 'client' | 'prospect';
 
 const SEGMENT_LABEL = Object.fromEntries(SEGMENTS.map((s) => [s.id, s.label]));
 
-export function CustomersView({ focus, navigate }: ViewProps) {
-  const { deals, projects, history } = useStore();
+/** Formulario: null = cerrado, 'new' = crear, o el cliente a editar */
+type FormTarget = null | 'new' | Customer;
+
+export function CustomersView({ focus, navigate, notify }: ViewProps) {
+  const { customers, deals, projects, history, addCustomer, updateCustomer, deleteCustomer } = useStore();
   const t = useT();
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<Filter>('all');
   const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>({ key: 'ltv', dir: -1 });
   const [selected, setSelected] = useState<string | null>(null);
+  const [form, setForm] = useState<FormTarget>(null);
+  const [toDelete, setToDelete] = useState<Customer | null>(null);
 
   useEffect(() => {
-    if (focus?.company) setSelected(focus.company);
+    if (!focus?.company) return;
+    const match = customers.find((c) => c.company === focus.company);
+    if (match) setSelected(match.id);
+    // Solo al llegar con un foco nuevo (no depende de `customers`): editar clientes no debe reabrir el panel
   }, [focus]);
 
   // Une metadatos + deals abiertos + proyectos + historial + facturas por empresa
   const rows = useMemo<CustomerRow[]>(() => {
     const invoices = invoicesOf(projects);
-    return CUSTOMERS.map((c) => {
+    return customers.map((c) => {
       const cDeals = deals.filter((d) => d.company === c.company);
       const cProjects = projects.filter((p) => p.company === c.company);
       const cHistory = history.filter((h) => h.company === c.company);
@@ -70,7 +80,7 @@ export function CustomersView({ focus, navigate }: ViewProps) {
         lastContactAt: touches[touches.length - 1],
       };
     });
-  }, [deals, projects, history]);
+  }, [customers, deals, projects, history]);
 
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -105,11 +115,42 @@ export function CustomersView({ focus, navigate }: ViewProps) {
   const toggleSort = (key: SortKey) => setSort((s) => (s.key === key ? { key, dir: (s.dir * -1) as 1 | -1 } : { key, dir: key === 'company' ? 1 : -1 }));
   const SortIcon = ({ k }: { k: SortKey }) => (sort.key === k ? sort.dir === 1 ? <ArrowUp className="ml-1 inline size-3" /> : <ArrowDown className="ml-1 inline size-3" /> : null);
 
-  const current = rows.find((r) => r.company === selected) ?? null;
+  const current = rows.find((r) => r.id === selected) ?? null;
+
+  const closeForm = useCallback(() => setForm(null), []);
+  const cancelDelete = useCallback(() => setToDelete(null), []);
+  const editing = form && form !== 'new' ? form : null;
+
+  const save = (data: CustomerMeta) => {
+    const errors = editing ? updateCustomer(editing.id, data) : addCustomer(data);
+    if (errors.length) return errors;
+    setForm(null);
+    notify(editing ? t('Cliente actualizado · {name}', { name: data.company }) : t('Cliente creado · {name}', { name: data.company }));
+    return [];
+  };
+
+  const confirmDelete = () => {
+    if (!toDelete) return;
+    deleteCustomer(toDelete.id);
+    if (selected === toDelete.id) setSelected(null);
+    notify(t('Cliente eliminado · {name}', { name: toDelete.company }));
+    setToDelete(null);
+  };
+
+  /** Datos del cliente sin las columnas calculadas de la tabla */
+  const customerOf = (id: string) => customers.find((c) => c.id === id) ?? null;
 
   return (
     <Page>
-      <PageHeader eyebrow={`Customers · ${t('Directorio')}`} title={t('Clientes y prospectos')} />
+      <PageHeader
+        eyebrow={`Customers · ${t('Directorio')}`}
+        title={t('Clientes y prospectos')}
+        actions={
+          <Button variant="primary" onClick={() => setForm('new')}>
+            <Plus className="size-3.5" /> {t('Nuevo cliente')}
+          </Button>
+        }
+      />
 
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         <Kpi label={t('Clientes')} value={String(kpis.clients)} note={t('{n} con proyecto activo', { n: kpis.withProjects })} />
@@ -157,11 +198,14 @@ export function CustomersView({ focus, navigate }: ViewProps) {
               <Th className="text-right">{t('Proyectos')}</Th>
               <Th className="text-right" onClick={() => toggleSort('pipeline')} active={sort.key === 'pipeline'}>{t('Pipeline abierto')} <SortIcon k="pipeline" /></Th>
               <Th className="text-right" onClick={() => toggleSort('last')} active={sort.key === 'last'}>{t('Último contacto')} <SortIcon k="last" /></Th>
+              <Th className="text-right">
+                <span className="sr-only">{t('Acciones')}</span>
+              </Th>
             </tr>
           </thead>
           <tbody>
             {visible.map((r) => (
-              <tr key={r.company} onClick={() => setSelected(r.company)} className="cursor-pointer transition-colors hover:bg-ink/[0.025]">
+              <tr key={r.id} onClick={() => setSelected(r.id)} className="group cursor-pointer transition-colors hover:bg-ink/[0.025]">
                 <Td>
                   <span className="flex items-center gap-3">
                     <Avatar name={r.company} size="md" square />
@@ -185,12 +229,39 @@ export function CustomersView({ focus, navigate }: ViewProps) {
                 <Td className="tabular text-right text-fg-muted">{r.projects.length || <span className="text-fg-subtle">—</span>}</Td>
                 <Td className="tabular text-right text-fg-muted">{r.openPipeline ? formatCurrency(r.openPipeline) : <span className="text-fg-subtle">—</span>}</Td>
                 <Td className="tabular text-right text-xs text-fg-subtle">{r.lastContactAt ? formatRelative(r.lastContactAt) : '—'}</Td>
+                <Td className="text-right">
+                  <span className="inline-flex gap-0.5" onClick={(e) => e.stopPropagation()}>
+                    <IconButton label={t('Editar {name}', { name: r.company })} onClick={() => setForm(customerOf(r.id))}>
+                      <Pencil className="size-3.5" />
+                    </IconButton>
+                    <IconButton label={t('Eliminar {name}', { name: r.company })} onClick={() => setToDelete(customerOf(r.id))} className="hover:text-danger">
+                      <Trash2 className="size-3.5" />
+                    </IconButton>
+                  </span>
+                </Td>
               </tr>
             ))}
             {visible.length === 0 && (
               <tr>
-                <td colSpan={7} className="py-12 text-center text-[13px] text-fg-subtle">
-                  {t('Ninguna empresa coincide con “{q}”.', { q: query })}
+                <td colSpan={8} className="py-12 text-center text-[13px] text-fg-subtle">
+                  {rows.length === 0 ? (
+                    <span className="flex flex-col items-center gap-3">
+                      <span className="flex size-11 items-center justify-center rounded-2xl border border-line bg-surface-2 text-fg-muted">
+                        <Building2 className="size-5" />
+                      </span>
+                      <span>
+                        <span className="block text-[13.5px] font-medium text-fg">{t('Aún no tienes clientes')}</span>
+                        <span className="mt-0.5 block">{t('Agrega tu primer cliente para llevar sus proyectos, facturas y contactos.')}</span>
+                      </span>
+                      <Button variant="outline" onClick={() => setForm('new')}>
+                        <Plus className="size-3.5" /> {t('Nuevo cliente')}
+                      </Button>
+                    </span>
+                  ) : query.trim() ? (
+                    t('Ninguna empresa coincide con “{q}”.', { q: query })
+                  ) : (
+                    t('No hay empresas en esta vista.')
+                  )}
                 </td>
               </tr>
             )}
@@ -198,12 +269,41 @@ export function CustomersView({ focus, navigate }: ViewProps) {
         </table>
       </div>
 
-      <CustomerDrawer row={current} onClose={() => setSelected(null)} navigate={navigate} />
+      <CustomerDrawer
+        row={current}
+        onClose={() => setSelected(null)}
+        navigate={navigate}
+        onEdit={(id) => setForm(customerOf(id))}
+        onDelete={(id) => setToDelete(customerOf(id))}
+      />
+
+      {form && <CustomerFormModal key={editing?.id ?? 'new'} initial={editing} onSave={save} onClose={closeForm} />}
+
+      <ConfirmDialog
+        open={toDelete !== null}
+        title={t('¿Eliminar a {name}?', { name: toDelete?.company ?? '' })}
+        description={t('Se quitará del directorio de clientes. Sus deals, proyectos y facturas no se borran. Esta acción no se puede deshacer.')}
+        confirmLabel={t('Eliminar cliente')}
+        onConfirm={confirmDelete}
+        onCancel={cancelDelete}
+      />
     </Page>
   );
 }
 
-function CustomerDrawer({ row: r, onClose, navigate }: { row: CustomerRow | null; onClose: () => void; navigate: ViewProps['navigate'] }) {
+function CustomerDrawer({
+  row: r,
+  onClose,
+  navigate,
+  onEdit,
+  onDelete,
+}: {
+  row: CustomerRow | null;
+  onClose: () => void;
+  navigate: ViewProps['navigate'];
+  onEdit: (id: string) => void;
+  onDelete: (id: string) => void;
+}) {
   if (!r) return null;
   const t = useT();
   const openDeals = r.deals;
@@ -213,6 +313,16 @@ function CustomerDrawer({ row: r, onClose, navigate }: { row: CustomerRow | null
       open
       onClose={onClose}
       label={t('Cliente {name}', { name: r.company })}
+      footer={
+        <div className="flex justify-end gap-2">
+          <Button variant="ghost" onClick={() => onDelete(r.id)} className="hover:text-danger">
+            <Trash2 className="size-3.5" /> {t('Eliminar')}
+          </Button>
+          <Button variant="outline" onClick={() => onEdit(r.id)}>
+            <Pencil className="size-3.5" /> {t('Editar')}
+          </Button>
+        </div>
+      }
       header={
         <div className="flex items-start gap-3">
           <Avatar name={r.company} size="lg" square />
@@ -338,5 +448,182 @@ function CustomerDrawer({ row: r, onClose, navigate }: { row: CustomerRow | null
         </DrawerSection>
       )}
     </Drawer>
+  );
+}
+
+/* ── Formulario de cliente (crear / editar) ────────────────────────── */
+
+const inputCls =
+  'h-9 w-full rounded-lg border border-line bg-surface-2 px-3 text-[13px] text-fg outline-none transition-colors placeholder:text-fg-subtle focus:border-ink/20 focus:bg-surface-3';
+
+interface FormState {
+  company: string;
+  industry: string;
+  city: string;
+  website: string;
+  since: string;
+  segment: Segment;
+  contactName: string;
+  contactRole: string;
+  contactEmail: string;
+  contactPhone: string;
+}
+
+const toForm = (c: Customer | null): FormState => ({
+  company: c?.company ?? '',
+  industry: c?.industry ?? '',
+  city: c?.city ?? '',
+  website: c?.website ?? '',
+  since: String(c?.since ?? new Date().getFullYear()),
+  segment: c?.segment ?? 'smb',
+  contactName: c?.contact?.name ?? '',
+  contactRole: c?.contact?.role ?? '',
+  contactEmail: c?.contact?.email ?? '',
+  contactPhone: c?.contact?.phone ?? '',
+});
+
+const fromForm = (f: FormState): CustomerMeta => ({
+  company: f.company.trim(),
+  industry: f.industry.trim(),
+  city: f.city.trim(),
+  website: f.website.trim(),
+  since: Number(f.since),
+  segment: f.segment,
+  // Sin nombre de contacto, el cliente queda sin contacto principal
+  contact: f.contactName.trim()
+    ? { name: f.contactName.trim(), role: f.contactRole.trim(), email: f.contactEmail.trim(), phone: f.contactPhone.trim() }
+    : undefined,
+});
+
+function CustomerFormModal({
+  initial,
+  onSave,
+  onClose,
+}: {
+  initial: Customer | null;
+  onSave: (data: CustomerMeta) => CustomerError[];
+  onClose: () => void;
+}) {
+  const t = useT();
+  const [f, setF] = useState<FormState>(() => toForm(initial));
+  const [errors, setErrors] = useState<CustomerError[]>([]);
+  const title = initial ? t('Editar cliente') : t('Nuevo cliente');
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    window.addEventListener('keydown', onKey);
+    requestAnimationFrame(() => document.getElementById('cust-company')?.focus());
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
+  const set = (k: keyof FormState) => (e: { target: { value: string } }) => setF((x) => ({ ...x, [k]: e.target.value }));
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    setErrors(onSave(fromForm(f)));
+  };
+
+  const errorText: Record<CustomerError, string> = {
+    company: t('La empresa necesita un nombre.'),
+    duplicate: t('Ya existe un cliente con ese nombre.'),
+    since: t('Escribe un año válido (por ejemplo, 2024).'),
+  };
+
+  return (
+    <div className="fixed inset-0 z-[60] flex items-start justify-center overflow-y-auto p-4 pt-[8vh]">
+      <div className="animate-fade-in fixed inset-0 bg-scrim/55 backdrop-blur-[2px]" onClick={onClose} />
+      <form
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
+        onSubmit={submit}
+        noValidate
+        className="animate-pop relative w-full max-w-[600px] rounded-2xl border border-line-strong bg-surface shadow-2xl shadow-shade/60"
+      >
+        <div className="flex items-start justify-between border-b border-line px-5 py-4">
+          <div>
+            <h2 className="text-[15px] font-semibold text-fg">{title}</h2>
+            <p className="text-xs text-fg-subtle">{t('Los deals y proyectos se enlazan por el nombre de la empresa.')}</p>
+          </div>
+          <IconButton type="button" label={t('Cerrar')} onClick={onClose}>
+            <X className="size-4" />
+          </IconButton>
+        </div>
+
+        <div className="space-y-5 px-5 py-4">
+          {errors.length > 0 && (
+            <ul role="alert" className="space-y-1 rounded-xl border border-danger/40 px-4 py-3 text-[13px] text-danger">
+              {errors.map((e) => (
+                <li key={e}>{errorText[e]}</li>
+              ))}
+            </ul>
+          )}
+
+          <fieldset className="grid gap-3 sm:grid-cols-2">
+            <legend className="mb-2 text-[11px] font-medium uppercase tracking-wider text-fg-subtle">{t('Empresa')}</legend>
+            <FormField id="cust-company" label={t('Nombre comercial')} full error={errors.includes('company') || errors.includes('duplicate')}>
+              <input id="cust-company" value={f.company} onChange={set('company')} required className={inputCls} />
+            </FormField>
+            <FormField id="cust-industry" label={t('Industria')}>
+              <input id="cust-industry" value={f.industry} onChange={set('industry')} placeholder={t('Fintech, Retail…')} className={inputCls} />
+            </FormField>
+            <FormField id="cust-city" label={t('Ciudad')}>
+              <input id="cust-city" value={f.city} onChange={set('city')} placeholder="Lima" className={inputCls} />
+            </FormField>
+            <FormField id="cust-website" label="Web">
+              <input id="cust-website" value={f.website} onChange={set('website')} placeholder="empresa.pe" className={inputCls} />
+            </FormField>
+            <FormField id="cust-since" label={t('Desde (año)')} error={errors.includes('since')}>
+              <input id="cust-since" type="number" min={1900} max={2100} value={f.since} onChange={set('since')} className={cn(inputCls, 'tabular')} />
+            </FormField>
+            <FormField id="cust-segment" label={t('Segmento')} full>
+              <select id="cust-segment" value={f.segment} onChange={set('segment')} className={inputCls}>
+                {SEGMENTS.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {t(s.label)}
+                  </option>
+                ))}
+              </select>
+            </FormField>
+          </fieldset>
+
+          <fieldset className="grid gap-3 sm:grid-cols-2">
+            <legend className="mb-2 text-[11px] font-medium uppercase tracking-wider text-fg-subtle">{t('Contacto principal (opcional)')}</legend>
+            <FormField id="cust-contact-name" label={t('Nombre')}>
+              <input id="cust-contact-name" value={f.contactName} onChange={set('contactName')} placeholder={t('Nombre y apellido')} className={inputCls} />
+            </FormField>
+            <FormField id="cust-contact-role" label={t('Cargo')}>
+              <input id="cust-contact-role" value={f.contactRole} onChange={set('contactRole')} className={inputCls} />
+            </FormField>
+            <FormField id="cust-contact-email" label="Email">
+              <input id="cust-contact-email" type="email" value={f.contactEmail} onChange={set('contactEmail')} className={inputCls} />
+            </FormField>
+            <FormField id="cust-contact-phone" label={t('Teléfono')}>
+              <input id="cust-contact-phone" type="tel" value={f.contactPhone} onChange={set('contactPhone')} className={inputCls} />
+            </FormField>
+          </fieldset>
+        </div>
+
+        <div className="flex justify-end gap-2 border-t border-line px-5 py-3.5">
+          <Button type="button" variant="ghost" onClick={onClose}>
+            {t('Cancelar')}
+          </Button>
+          <Button type="submit" variant="primary">
+            {initial ? t('Guardar cambios') : t('Crear cliente')}
+          </Button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+function FormField({ id, label, full, error, children }: { id: string; label: string; full?: boolean; error?: boolean; children: ReactNode }) {
+  return (
+    <div className={cn('flex flex-col gap-1.5', full && 'sm:col-span-2', error && '[&_input]:border-danger/50')}>
+      <label htmlFor={id} className="text-xs font-medium text-fg-muted">
+        {label}
+      </label>
+      {children}
+    </div>
   );
 }

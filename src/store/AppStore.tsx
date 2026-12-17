@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useReducer } from 'react';
 import type { ReactNode } from 'react';
+import { SEED_CUSTOMERS } from '../data/customers';
 import { SEED_DEALS } from '../data/deals';
 import { SEED_EVENTS } from '../data/events';
 import { HISTORY } from '../data/history';
@@ -7,7 +8,7 @@ import { DEFAULT_PAYMENT_PLAN, PHASES, projectFromDeal, SEED_PROJECTS } from '..
 import { STAGES, STAGE_BY_ID } from '../data/stages';
 import { daysSince, setCurrentCurrency, uid } from '../lib/format';
 import { isValidPaymentPlan, RATE_CARD, ROLES } from '../lib/quote';
-import type { Activity, CalendarEvent, ClosedDeal, Deal, MilestoneStatus, Project, Settings, StageId } from '../types';
+import type { Activity, CalendarEvent, ClosedDeal, Customer, CustomerMeta, Deal, MilestoneStatus, Project, Settings, StageId } from '../types';
 
 /**
  * Store global de la demo (Context + useReducer, sin dependencias).
@@ -18,10 +19,14 @@ import type { Activity, CalendarEvent, ClosedDeal, Deal, MilestoneStatus, Projec
 
 export interface State {
   deals: Deal[];
+  /** Directorio de clientes y prospectos (editable) */
+  customers: Customer[];
   projects: Project[];
   events: CalendarEvent[];
   /** Deals marcados como perdidos durante la demo (se suman al historial en Growth/Overview/Customers) */
   lost: ClosedDeal[];
+  /** Si el historial de ejemplo (12 meses de deals cerrados) se suma al historial; "Empezar desde cero" lo apaga */
+  sampleHistory: boolean;
   /** Ajustes de la agencia (perfil, empresa, moneda, tarifario, plan de pagos, equipo) */
   settings: Settings;
 }
@@ -51,7 +56,38 @@ export const defaultSettings = (): Settings => ({
   ],
 });
 
-export const seedState = (): State => ({ deals: SEED_DEALS, projects: SEED_PROJECTS, events: SEED_EVENTS, lost: [], settings: defaultSettings() });
+export const seedState = (): State => ({
+  deals: SEED_DEALS,
+  customers: SEED_CUSTOMERS,
+  projects: SEED_PROJECTS,
+  events: SEED_EVENTS,
+  lost: [],
+  sampleHistory: true,
+  settings: defaultSettings(),
+});
+
+/** Estado vacío ("Empezar desde cero"): sin datos de ejemplo, conservando los ajustes dados */
+export const emptyState = (settings: Settings): State => ({
+  deals: [],
+  customers: [],
+  projects: [],
+  events: [],
+  lost: [],
+  sampleHistory: false,
+  settings,
+});
+
+export type CustomerError = 'company' | 'duplicate' | 'since';
+
+/** Reglas de un cliente: nombre obligatorio y único (sin importar mayúsculas), año válido */
+export function validateCustomer(c: CustomerMeta, customers: Customer[], selfId?: string): CustomerError[] {
+  const errors: CustomerError[] = [];
+  const name = c.company.trim().toLowerCase();
+  if (!name) errors.push('company');
+  else if (customers.some((x) => x.id !== selfId && x.company.trim().toLowerCase() === name)) errors.push('duplicate');
+  if (!Number.isInteger(c.since) || c.since < 1900 || c.since > 2100) errors.push('since');
+  return errors;
+}
 
 export type SettingsError = 'profile' | 'company' | 'rateCard' | 'paymentPlan' | 'team';
 
@@ -110,13 +146,16 @@ export function normalizeSettings(raw: unknown): Settings {
  */
 export function migrateState(parsed: unknown): State | null {
   if (!isRecord(parsed)) return null;
-  const { deals, projects, events, lost } = parsed;
+  const { deals, customers, projects, events, lost, sampleHistory } = parsed;
   if (!Array.isArray(deals) || !Array.isArray(projects) || !Array.isArray(events)) return null;
   return {
     deals: deals as Deal[],
+    // Guardado antes de que los clientes fueran editables: se parte de los de ejemplo
+    customers: Array.isArray(customers) ? (customers as Customer[]) : SEED_CUSTOMERS,
     projects: projects as Project[],
     events: events as CalendarEvent[],
     lost: Array.isArray(lost) ? (lost as ClosedDeal[]) : [],
+    sampleHistory: typeof sampleHistory === 'boolean' ? sampleHistory : true,
     settings: normalizeSettings(parsed.settings),
   };
 }
@@ -134,6 +173,9 @@ export function loadState(storage: Pick<Storage, 'getItem'> = localStorage): Sta
   }
   return seedState();
 }
+
+/** Historial completo: deals perdidos en esta demo + historial de ejemplo (si no se empezó desde cero) */
+export const historyOf = (state: Pick<State, 'lost' | 'sampleHistory'>): ClosedDeal[] => [...state.lost, ...(state.sampleHistory ? HISTORY : [])];
 
 /** Siguiente número de factura correlativo a partir de las ya emitidas */
 export function nextInvoiceNumber(projects: Project[]) {
@@ -156,7 +198,11 @@ export type Action =
   | { type: 'milestone/status'; projectId: string; milestoneId: string; status: MilestoneStatus; at: string }
   | { type: 'event/add'; event: CalendarEvent }
   | { type: 'settings/update'; patch: Partial<Settings> }
-  | { type: 'reset' };
+  | { type: 'customer/add'; customer: Customer }
+  | { type: 'customer/update'; id: string; patch: Partial<CustomerMeta> }
+  | { type: 'customer/delete'; id: string }
+  | { type: 'reset' }
+  | { type: 'clear' };
 
 /** Reducer puro: toda la lógica de negocio del store, testeable sin React */
 export function reducer(state: State, action: Action): State {
@@ -256,9 +302,26 @@ export function reducer(state: State, action: Action): State {
       if (validateSettings(settings).length) return state;
       return { ...state, settings };
     }
+    case 'customer/add':
+      // Cliente inválido o id repetido: se ignora y el estado no cambia
+      if (state.customers.some((c) => c.id === action.customer.id) || validateCustomer(action.customer, state.customers).length) return state;
+      return { ...state, customers: [action.customer, ...state.customers] };
+    case 'customer/update': {
+      const current = state.customers.find((c) => c.id === action.id);
+      if (!current) return state;
+      const next: Customer = { ...current, ...action.patch, id: current.id };
+      if (validateCustomer(next, state.customers, current.id).length) return state;
+      return { ...state, customers: state.customers.map((c) => (c.id === action.id ? next : c)) };
+    }
+    case 'customer/delete':
+      if (!state.customers.some((c) => c.id === action.id)) return state;
+      return { ...state, customers: state.customers.filter((c) => c.id !== action.id) };
     case 'reset':
       // Restablece los datos de la demo; los ajustes de la agencia se conservan
       return { ...seedState(), settings: state.settings };
+    case 'clear':
+      // Empezar desde cero: borra deals, clientes, proyectos, eventos e historial; los ajustes se conservan
+      return emptyState(state.settings);
     default:
       return state;
   }
@@ -377,14 +440,42 @@ function useStoreValue() {
     dispatch({ type: 'reset' });
   }, []);
 
+  /** Borra todos los datos (deals, clientes, proyectos, eventos, historial) y conserva los ajustes */
+  const clearAll = useCallback(() => dispatch({ type: 'clear' }), []);
+
+  /** Crea un cliente; devuelve los errores (si hay, no se guarda nada) */
+  const addCustomer = useCallback(
+    (data: CustomerMeta) => {
+      const errors = validateCustomer(data, state.customers);
+      if (!errors.length) dispatch({ type: 'customer/add', customer: { ...data, id: `cus-${uid()}` } });
+      return errors;
+    },
+    [state.customers],
+  );
+
+  /** Edita un cliente; devuelve los errores (si hay, no se guarda nada) */
+  const updateCustomer = useCallback(
+    (id: string, patch: Partial<CustomerMeta>) => {
+      const current = state.customers.find((c) => c.id === id);
+      if (!current) return [];
+      const errors = validateCustomer({ ...current, ...patch }, state.customers, id);
+      if (!errors.length) dispatch({ type: 'customer/update', id, patch });
+      return errors;
+    },
+    [state.customers],
+  );
+
+  const deleteCustomer = useCallback((id: string) => dispatch({ type: 'customer/delete', id }), []);
+
   return useMemo(
     () => ({
       ...state,
       /** Historial completo: datos de ejemplo + deals perdidos en esta demo */
-      history: [...state.lost, ...HISTORY],
-      moveDeal, reorderDeal, addDeal, updateDeal, logActivity, handoffDeal, updateProject, advancePhase, setMilestoneStatus, addEvent, loseDeal, resetDemo, updateSettings,
+      history: historyOf(state),
+      moveDeal, reorderDeal, addDeal, updateDeal, logActivity, handoffDeal, updateProject, advancePhase, setMilestoneStatus, addEvent, loseDeal, resetDemo, clearAll, updateSettings,
+      addCustomer, updateCustomer, deleteCustomer,
     }),
-    [state, moveDeal, reorderDeal, addDeal, updateDeal, logActivity, handoffDeal, updateProject, advancePhase, setMilestoneStatus, addEvent, loseDeal, resetDemo, updateSettings],
+    [state, moveDeal, reorderDeal, addDeal, updateDeal, logActivity, handoffDeal, updateProject, advancePhase, setMilestoneStatus, addEvent, loseDeal, resetDemo, clearAll, updateSettings, addCustomer, updateCustomer, deleteCustomer],
   );
 }
 

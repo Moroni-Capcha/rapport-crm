@@ -655,6 +655,62 @@ export const EN: Record<string, string> = {
   'persona sin nombre': 'unnamed person',
   'Aún no hay nadie en el equipo.': 'No one on the team yet.',
   'Añadir persona': 'Add person',
+
+  /* ───────────── Clientes editables ───────────── */
+  'Nuevo cliente': 'New customer',
+  'Editar cliente': 'Edit customer',
+  'Crear cliente': 'Create customer',
+  'Eliminar cliente': 'Delete customer',
+  'Editar': 'Edit',
+  'Eliminar': 'Delete',
+  'Editar {name}': 'Edit {name}',
+  'Eliminar {name}': 'Delete {name}',
+  '¿Eliminar a {name}?': 'Delete {name}?',
+  'Se quitará del directorio de clientes. Sus deals, proyectos y facturas no se borran. Esta acción no se puede deshacer.':
+    'It will be removed from the customer directory. Its deals, projects and invoices are kept. This cannot be undone.',
+  'Cliente creado · {name}': 'Customer created · {name}',
+  'Cliente actualizado · {name}': 'Customer updated · {name}',
+  'Cliente eliminado · {name}': 'Customer deleted · {name}',
+  'Aún no tienes clientes': 'No customers yet',
+  'Agrega tu primer cliente para llevar sus proyectos, facturas y contactos.': 'Add your first customer to track their projects, invoices and contacts.',
+  'No hay empresas en esta vista.': 'No companies in this view.',
+  'Los deals y proyectos se enlazan por el nombre de la empresa.': 'Deals and projects are linked by company name.',
+  'Industria': 'Industry',
+  'Fintech, Retail…': 'Fintech, Retail…',
+  'Ciudad': 'City',
+  'Desde (año)': 'Since (year)',
+  'Contacto principal (opcional)': 'Main contact (optional)',
+  'Ya existe un cliente con ese nombre.': 'A customer with that name already exists.',
+  'Escribe un año válido (por ejemplo, 2024).': 'Enter a valid year (for example, 2024).',
+
+  /* ───────────── Datos: reset y empezar desde cero ───────────── */
+  'Datos': 'Data',
+  'Borra los datos de ejemplo para usar Rapport con tus propios clientes. Tus ajustes se conservan.':
+    'Clear the sample data to use Rapport with your own customers. Your settings are kept.',
+  'Deals, clientes, proyectos, eventos e historial.': 'Deals, customers, projects, events and history.',
+  'Restablecer datos de ejemplo': 'Restore sample data',
+  'Empezar desde cero': 'Start from scratch',
+  '¿Empezar desde cero?': 'Start from scratch?',
+  'Esto borrará todos tus datos: deals, clientes, proyectos, eventos e historial. Tus ajustes se conservan. Esta acción no se puede deshacer.':
+    'This will delete all your data: deals, customers, projects, events and history. Your settings are kept. This cannot be undone.',
+  'Sí, borrar todo': 'Yes, delete everything',
+  '¿Restablecer los datos de ejemplo?': 'Restore the sample data?',
+  'Esto reemplazará tus deals, clientes, proyectos, eventos e historial por los datos de ejemplo. Tus ajustes se conservan.':
+    'This will replace your deals, customers, projects, events and history with the sample data. Your settings are kept.',
+  'Restablecer': 'Restore',
+  'Datos borrados. Empiezas desde cero.': 'Data deleted. You are starting from scratch.',
+
+  /* ───────────── Estados vacíos ───────────── */
+  'Tu resumen aparecerá aquí': 'Your overview will appear here',
+  'Aún no hay deals ni proyectos. Agrega tu primer lead en el pipeline y verás ingresos, conversión y alertas en este panel.':
+    'There are no deals or projects yet. Add your first lead to the pipeline to see revenue, conversion and alerts here.',
+  'Ver clientes': 'View customers',
+  'Aún no hay historial de ventas': 'No sales history yet',
+  'Cuando cierres deals (ganados o perdidos) verás aquí la tasa de cierre, las fuentes que mejor funcionan y los motivos de pérdida.':
+    'Once you close deals (won or lost) you will see your win rate, best-performing sources and loss reasons here.',
+  'Aún no hay nada que facturar': 'Nothing to invoice yet',
+  'Las facturas salen de los hitos de pago de cada proyecto. Pasa un deal ganado a Projects y sus hitos aparecerán aquí.':
+    'Invoices come from each project’s payment milestones. Move a won deal to Projects and its milestones will show up here.',
 };
 
 type Translate = (text: string) => string;

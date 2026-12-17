@@ -1,5 +1,7 @@
-import { AlertTriangle, ArrowRight } from 'lucide-react';
+import { AlertTriangle, ArrowRight, Building2, LayoutDashboard } from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
 import { useMemo } from 'react';
+import type { ReactNode } from 'react';
 import { BarChart, ChartLegend } from '../components/charts/BarChart';
 import { HBarList } from '../components/charts/HBarList';
 import { TOUCH_ICON } from '../components/pipeline/DealCard';
@@ -37,7 +39,7 @@ const winRate = (rows: ClosedDeal[]) => {
 };
 
 export function OverviewView({ navigate }: ViewProps) {
-  const { deals, events, history } = useStore();
+  const { deals, projects, events, history } = useStore();
   const t = useT();
 
   const data = useMemo(() => {
@@ -120,6 +122,26 @@ export function OverviewView({ navigate }: ViewProps) {
   const monthName = new Date().toLocaleDateString(currentLocale(), { month: 'long', year: 'numeric' });
   const vsTarget = data.current / data.target;
 
+  if (deals.length === 0 && projects.length === 0) {
+    return (
+      <Page>
+        <PageHeader eyebrow={`Overview · ${monthName}`} title={t('Resumen de la agencia')} />
+        <EmptyState
+          icon={LayoutDashboard}
+          title={t('Tu resumen aparecerá aquí')}
+          text={t('Aún no hay deals ni proyectos. Agrega tu primer lead en el pipeline y verás ingresos, conversión y alertas en este panel.')}
+        >
+          <Button variant="primary" onClick={() => navigate('Pipeline')}>
+            {t('Ir al pipeline')} <ArrowRight className="size-3.5" />
+          </Button>
+          <Button variant="outline" onClick={() => navigate('Customers')}>
+            <Building2 className="size-3.5" /> {t('Ver clientes')}
+          </Button>
+        </EmptyState>
+      </Page>
+    );
+  }
+
   return (
     <Page>
       <PageHeader
@@ -175,7 +197,7 @@ export function OverviewView({ navigate }: ViewProps) {
           <ol className="space-y-2.5">
             {STAGES.map((s, i) => {
               const n = data.reached[i]!;
-              const conv = i === 0 ? null : n / data.reached[i - 1]!;
+              const conv = i === 0 || !data.reached[i - 1] ? null : n / data.reached[i - 1]!;
               return (
                 <li key={s.id}>
                   <div className="mb-1 flex items-baseline justify-between text-[12.5px]">
@@ -189,7 +211,7 @@ export function OverviewView({ navigate }: ViewProps) {
                     </span>
                   </div>
                   <div className="h-3.5 rounded bg-ink/[0.03]">
-                    <div className={cn('h-full rounded opacity-60', s.accent)} style={{ width: `${(n / data.reached[0]!) * 100}%` }} />
+                    <div className={cn('h-full rounded opacity-60', s.accent)} style={{ width: `${data.reached[0] ? (n / data.reached[0]) * 100 : 0}%` }} />
                   </div>
                 </li>
               );
@@ -197,7 +219,7 @@ export function OverviewView({ navigate }: ViewProps) {
           </ol>
           <p className="mt-4 text-[11.5px] leading-relaxed text-fg-subtle">
             {t('Conversión global lead → kickoff:')}{' '}
-            <span className="tabular font-medium text-fg">{formatPercent(data.reached[4]! / data.reached[0]!)}</span>
+            <span className="tabular font-medium text-fg">{formatPercent(data.reached[0] ? data.reached[4]! / data.reached[0] : 0)}</span>
           </p>
         </Panel>
       </div>
@@ -311,5 +333,19 @@ export function OverviewView({ navigate }: ViewProps) {
         </p>
       )}
     </Page>
+  );
+}
+
+/** Estado vacío de la vista (mismo diseño en Overview, Growth y Finance) */
+function EmptyState({ icon: Icon, title, text, children }: { icon: LucideIcon; title: string; text: string; children?: ReactNode }) {
+  return (
+    <section className="flex flex-col items-center rounded-2xl border border-dashed border-line-strong bg-surface/70 px-6 py-16 text-center">
+      <span className="flex size-12 items-center justify-center rounded-2xl border border-line bg-surface-2 text-fg-muted">
+        <Icon className="size-5" />
+      </span>
+      <h2 className="mt-4 text-[15px] font-semibold text-fg">{title}</h2>
+      <p className="mt-1 max-w-md text-[13px] leading-relaxed text-fg-subtle">{text}</p>
+      {children && <div className="mt-5 flex flex-wrap justify-center gap-2">{children}</div>}
+    </section>
   );
 }

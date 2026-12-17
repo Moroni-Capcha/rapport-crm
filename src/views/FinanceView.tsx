@@ -1,5 +1,7 @@
-import { Check, Send } from 'lucide-react';
+import { ArrowRight, Check, Receipt, Send } from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
 import { useMemo, useState } from 'react';
+import type { ReactNode } from 'react';
 import { BarChart, ChartLegend } from '../components/charts/BarChart';
 import { Avatar, Button } from '../components/ui/primitives';
 import { Kpi, Page, PageHeader, Panel, Segmented, StatusPill, Td, Th } from '../components/ui/page';
@@ -82,6 +84,23 @@ export function FinanceView({ navigate, notify }: ViewProps) {
         .sort((a, b) => ORDER.indexOf(a.displayStatus) - ORDER.indexOf(b.displayStatus) || a.dueAt.localeCompare(b.dueAt)),
     [invoices, filter],
   );
+
+  if (!projects.some((p) => p.milestones.length > 0)) {
+    return (
+      <Page>
+        <PageHeader eyebrow={`Finance · ${t('Facturación y cobranza')}`} title={t('Finanzas')} />
+        <EmptyState
+          icon={Receipt}
+          title={t('Aún no hay nada que facturar')}
+          text={t('Las facturas salen de los hitos de pago de cada proyecto. Pasa un deal ganado a Projects y sus hitos aparecerán aquí.')}
+        >
+          <Button variant="outline" onClick={() => navigate('Pipeline')}>
+            {t('Ir al pipeline')} <ArrowRight className="size-3.5" />
+          </Button>
+        </EmptyState>
+      </Page>
+    );
+  }
 
   return (
     <Page>
@@ -248,5 +267,19 @@ export function FinanceView({ navigate, notify }: ViewProps) {
         </div>
       </section>
     </Page>
+  );
+}
+
+/** Estado vacío de la vista (mismo diseño en Overview, Growth y Finance) */
+function EmptyState({ icon: Icon, title, text, children }: { icon: LucideIcon; title: string; text: string; children?: ReactNode }) {
+  return (
+    <section className="flex flex-col items-center rounded-2xl border border-dashed border-line-strong bg-surface/70 px-6 py-16 text-center">
+      <span className="flex size-12 items-center justify-center rounded-2xl border border-line bg-surface-2 text-fg-muted">
+        <Icon className="size-5" />
+      </span>
+      <h2 className="mt-4 text-[15px] font-semibold text-fg">{title}</h2>
+      <p className="mt-1 max-w-md text-[13px] leading-relaxed text-fg-subtle">{text}</p>
+      {children && <div className="mt-5 flex flex-wrap justify-center gap-2">{children}</div>}
+    </section>
   );
 }

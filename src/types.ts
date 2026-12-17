@@ -198,6 +198,11 @@ export interface CustomerMeta {
   contact?: Contact;
 }
 
+/** Cliente editable guardado en el store (los deals y proyectos lo enlazan por `company`) */
+export interface Customer extends CustomerMeta {
+  id: string;
+}
+
 export interface ClosedDeal {
   id: string;
   company: string;

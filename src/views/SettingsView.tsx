@@ -1,6 +1,7 @@
-import { ImagePlus, Plus, Save, Trash2, Undo2 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { Eraser, ImagePlus, Plus, RotateCcw, Save, Trash2, Undo2 } from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
 import type { ChangeEvent, ReactNode } from 'react';
+import { ConfirmDialog } from '../components/ui/ConfirmDialog';
 import { Avatar, Button, IconButton, Switch } from '../components/ui/primitives';
 import { Page, PageHeader, Panel } from '../components/ui/page';
 import { paymentLabels } from '../data/projects';
@@ -30,10 +31,24 @@ const inputCls =
 export function SettingsView({ notify, board, onBoard, theme, onToggleTheme }: SettingsViewProps) {
   const t = useT();
   const { lang, toggle: toggleLang } = useLang();
-  const { settings, updateSettings } = useStore();
+  const { settings, updateSettings, clearAll, resetDemo } = useStore();
   // Borrador local: nada se guarda hasta pulsar "Guardar cambios" (y solo si es válido)
   const [draft, setDraft] = useState<Settings>(settings);
   const [logoError, setLogoError] = useState<string | null>(null);
+  /** Acción de datos pendiente de confirmar */
+  const [dataAction, setDataAction] = useState<'clear' | 'sample' | null>(null);
+  const cancelDataAction = useCallback(() => setDataAction(null), []);
+
+  const runDataAction = () => {
+    if (dataAction === 'clear') {
+      clearAll();
+      notify(t('Datos borrados. Empiezas desde cero.'));
+    } else if (dataAction === 'sample') {
+      resetDemo();
+      notify(t('Datos de la demo restablecidos'));
+    }
+    setDataAction(null);
+  };
 
   useEffect(() => setDraft(settings), [settings]);
 
@@ -335,7 +350,39 @@ export function SettingsView({ notify, board, onBoard, theme, onToggleTheme }: S
             <Plus className="size-3.5" /> {t('Añadir persona')}
           </Button>
         </Panel>
+
+        {/* Datos */}
+        <Panel title={t('Datos')} subtitle={t('Borra los datos de ejemplo para usar Rapport con tus propios clientes. Tus ajustes se conservan.')} className="xl:col-span-2">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <p className="text-[13px] text-fg-muted">{t('Deals, clientes, proyectos, eventos e historial.')}</p>
+            <div className="flex flex-wrap gap-2">
+              <Button variant="ghost" onClick={() => setDataAction('sample')}>
+                <RotateCcw className="size-3.5" /> {t('Restablecer datos de ejemplo')}
+              </Button>
+              <Button variant="outline" onClick={() => setDataAction('clear')} className="border-danger/40 text-danger hover:bg-danger/10">
+                <Eraser className="size-3.5" /> {t('Empezar desde cero')}
+              </Button>
+            </div>
+          </div>
+        </Panel>
       </div>
+
+      <ConfirmDialog
+        open={dataAction === 'clear'}
+        title={t('¿Empezar desde cero?')}
+        description={t('Esto borrará todos tus datos: deals, clientes, proyectos, eventos e historial. Tus ajustes se conservan. Esta acción no se puede deshacer.')}
+        confirmLabel={t('Sí, borrar todo')}
+        onConfirm={runDataAction}
+        onCancel={cancelDataAction}
+      />
+      <ConfirmDialog
+        open={dataAction === 'sample'}
+        title={t('¿Restablecer los datos de ejemplo?')}
+        description={t('Esto reemplazará tus deals, clientes, proyectos, eventos e historial por los datos de ejemplo. Tus ajustes se conservan.')}
+        confirmLabel={t('Restablecer')}
+        onConfirm={runDataAction}
+        onCancel={cancelDataAction}
+      />
     </Page>
   );
 }

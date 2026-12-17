@@ -2,7 +2,6 @@ import { ArrowRight, Building2, Languages, CornerDownLeft, FileText, FolderKanba
 import type { LucideIcon } from 'lucide-react';
 import type { KeyboardEvent } from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { CUSTOMERS } from '../../data/customers';
 import { STAGE_BY_ID } from '../../data/stages';
 import { cn, formatCurrency } from '../../lib/format';
 import type { Theme } from '../../lib/theme';
@@ -39,7 +38,7 @@ const norm = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCa
 const GROUP_LIMIT = 5;
 
 export function CommandPalette({ open, onClose, navigate, onNewLead, theme, onToggleTheme, onResetDemo }: CommandPaletteProps) {
-  const { deals, projects } = useStore();
+  const { deals, customers, projects } = useStore();
   const t = useT();
   const { lang, toggle: toggleLang } = useLang();
   const [query, setQuery] = useState('');
@@ -77,7 +76,7 @@ export function CommandPalette({ open, onClose, navigate, onNewLead, theme, onTo
       sub: `${t(STAGE_BY_ID[d.stage].name)} · ${formatCurrency(d.value)} · ${d.contact.name}`,
       run: () => go('Pipeline', { dealId: d.id }),
     }));
-    const customerItems: Item[] = CUSTOMERS.map((c) => ({
+    const customerItems: Item[] = customers.map((c) => ({
       id: `c-${c.company}`,
       group: t('Clientes'),
       icon: Building2,
@@ -104,7 +103,7 @@ export function CommandPalette({ open, onClose, navigate, onNewLead, theme, onTo
         run: () => go('Finance'),
       }));
     return [...actions, ...nav, ...dealItems, ...customerItems, ...projectItems, ...invoiceItems];
-  }, [deals, projects, navigate, onNewLead, theme, onToggleTheme, onResetDemo, t, lang, toggleLang]);
+  }, [deals, customers, projects, navigate, onNewLead, theme, onToggleTheme, onResetDemo, t, lang, toggleLang]);
 
   const results = useMemo(() => {
     const q = norm(query.trim());

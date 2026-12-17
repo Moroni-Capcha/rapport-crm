@@ -1,4 +1,8 @@
+import { ArrowRight, TrendingUp } from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
 import { useMemo, useState } from 'react';
+import type { ReactNode } from 'react';
+import { Button } from '../components/ui/primitives';
 import { BarChart } from '../components/charts/BarChart';
 import { HBarList } from '../components/charts/HBarList';
 import { Kpi, Page, PageHeader, Panel, Segmented, Td, Th } from '../components/ui/page';
@@ -35,7 +39,7 @@ const aggregate = (rows: ClosedDeal[]): Agg => {
   };
 };
 
-export function GrowthView(_: ViewProps) {
+export function GrowthView({ navigate }: ViewProps) {
   const { history } = useStore();
   const t = useT();
   const [period, setPeriod] = useState<Period>('365');
@@ -83,6 +87,23 @@ export function GrowthView(_: ViewProps) {
   const delta = (a: number, b: number) => (b ? a / b - 1 : undefined);
   const hasPrev = prev.total > 0;
   const stageDays = (id: string) => Math.round(all.cycle * STAGE_SHARE[id as keyof typeof STAGE_SHARE]);
+
+  if (history.length === 0) {
+    return (
+      <Page>
+        <PageHeader eyebrow={`Growth · ${t('Análisis comercial')}`} title={t('Crecimiento')} />
+        <EmptyState
+          icon={TrendingUp}
+          title={t('Aún no hay historial de ventas')}
+          text={t('Cuando cierres deals (ganados o perdidos) verás aquí la tasa de cierre, las fuentes que mejor funcionan y los motivos de pérdida.')}
+        >
+          <Button variant="outline" onClick={() => navigate('Pipeline')}>
+            {t('Ir al pipeline')} <ArrowRight className="size-3.5" />
+          </Button>
+        </EmptyState>
+      </Page>
+    );
+  }
 
   return (
     <Page>
@@ -229,5 +250,19 @@ export function GrowthView(_: ViewProps) {
         </Panel>
       </div>
     </Page>
+  );
+}
+
+/** Estado vacío de la vista (mismo diseño en Overview, Growth y Finance) */
+function EmptyState({ icon: Icon, title, text, children }: { icon: LucideIcon; title: string; text: string; children?: ReactNode }) {
+  return (
+    <section className="flex flex-col items-center rounded-2xl border border-dashed border-line-strong bg-surface/70 px-6 py-16 text-center">
+      <span className="flex size-12 items-center justify-center rounded-2xl border border-line bg-surface-2 text-fg-muted">
+        <Icon className="size-5" />
+      </span>
+      <h2 className="mt-4 text-[15px] font-semibold text-fg">{title}</h2>
+      <p className="mt-1 max-w-md text-[13px] leading-relaxed text-fg-subtle">{text}</p>
+      {children && <div className="mt-5 flex flex-wrap justify-center gap-2">{children}</div>}
+    </section>
   );
 }
