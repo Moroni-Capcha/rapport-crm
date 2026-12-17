@@ -65,7 +65,7 @@ export function CommandPalette({ open, onClose, navigate, onNewLead, theme, onTo
         run: onToggleTheme,
       },
       { id: 'a-lang', group: t('Acciones'), icon: Languages, label: lang === 'es' ? 'Switch to English' : 'Cambiar a español', run: toggleLang },
-      { id: 'a-reset', group: t('Acciones'), icon: RotateCcw, label: t('Restablecer datos de la demo'), run: onResetDemo },
+      { id: 'a-reset', group: t('Acciones'), icon: RotateCcw, label: t('Restablecer datos de ejemplo'), run: onResetDemo },
     ];
     const nav: Item[] = NAV_TABS.map((tab) => ({ id: `n-${tab}`, group: t('Ir a'), icon: ArrowRight, label: tab, run: () => go(tab) }));
     const dealItems: Item[] = deals.map((d) => ({

@@ -4,7 +4,7 @@
  */
 export const EN: Record<string, string> = {
   /* ───────────── Navegación, shell y acciones generales ───────────── */
-  'Rapport — inicio': 'Rapport — home',
+  '{name} — inicio': '{name} — home',
   'Principal': 'Main',
   'Principal (móvil)': 'Main (mobile)',
   'Buscar empresa, contacto, servicio…': 'Search company, contact, service…',
@@ -32,15 +32,7 @@ export const EN: Record<string, string> = {
     'Drag cards between columns to move a deal forward. Click a card to see its details.',
   'Menú de perfil': 'Profile menu',
   '¿Seguro? Click para confirmar': 'Sure? Click to confirm',
-  'Restablecer datos de la demo': 'Reset demo data',
-  'Datos de la demo restablecidos': 'Demo data reset',
-  'Cerrar sesión': 'Sign out',
-  'Entrar a Rapport': 'Sign in to Rapport',
-  'CRM y pipeline de ventas de la agencia.': "The agency's CRM and sales pipeline.",
-  'Contraseña': 'Password',
-  'Entrando…': 'Signing in…',
-  'Entrar': 'Sign in',
-  'Demo: los datos son de ejemplo y cualquier contraseña funciona.': 'Demo: all data is sample data and any password works.',
+  'Datos de ejemplo restablecidos': 'Sample data reset',
   'Acciones': 'Actions',
   'Ir a': 'Go to',
   'Deals': 'Deals',

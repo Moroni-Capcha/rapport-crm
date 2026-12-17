@@ -45,7 +45,7 @@ export function SettingsView({ notify, board, onBoard, theme, onToggleTheme }: S
       notify(t('Datos borrados. Empiezas desde cero.'));
     } else if (dataAction === 'sample') {
       resetDemo();
-      notify(t('Datos de la demo restablecidos'));
+      notify(t('Datos de ejemplo restablecidos'));
     }
     setDataAction(null);
   };

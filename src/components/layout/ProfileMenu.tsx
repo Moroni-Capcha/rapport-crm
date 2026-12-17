@@ -1,4 +1,4 @@
-import { Languages, LogOut, Moon, RotateCcw, Search, Settings, Sun } from 'lucide-react';
+import { Languages, Moon, RotateCcw, Search, Settings, Sun } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
@@ -14,11 +14,10 @@ interface ProfileMenuProps {
   onToggleTheme: () => void;
   onOpenPalette: () => void;
   onResetDemo: () => void;
-  onLogout: () => void;
   onOpenSettings: () => void;
 }
 
-export function ProfileMenu({ children, theme, onToggleTheme, onOpenPalette, onResetDemo, onLogout, onOpenSettings }: ProfileMenuProps) {
+export function ProfileMenu({ children, theme, onToggleTheme, onOpenPalette, onResetDemo, onOpenSettings }: ProfileMenuProps) {
   const t = useT();
   const { profile, company } = useStore().settings;
   const { lang, toggle: toggleLang } = useLang();
@@ -73,14 +72,12 @@ export function ProfileMenu({ children, theme, onToggleTheme, onOpenPalette, onR
           <MenuItem icon={theme === 'dark' ? Sun : Moon} label={theme === 'dark' ? t('Modo claro') : t('Modo oscuro')} onClick={run(onToggleTheme)} />
           <MenuItem
             icon={RotateCcw}
-            label={confirmReset ? t('¿Seguro? Click para confirmar') : t('Restablecer datos de la demo')}
+            label={confirmReset ? t('¿Seguro? Click para confirmar') : t('Restablecer datos de ejemplo')}
             danger={confirmReset}
             onClick={() => (confirmReset ? run(onResetDemo)() : setConfirmReset(true))}
           />
           <div className="my-1 h-px bg-line" />
           <MenuItem icon={Languages} label={lang === 'es' ? 'English' : 'Español'} hint={lang === 'es' ? 'EN' : 'ES'} onClick={toggleLang} />
-          <div className="my-1 h-px bg-line" />
-          <MenuItem icon={LogOut} label={t('Cerrar sesión')} onClick={run(onLogout)} />
         </div>
       )}
     </div>

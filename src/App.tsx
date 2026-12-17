@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { CommandPalette } from './components/layout/CommandPalette';
-import { LoginScreen } from './components/layout/LoginScreen';
 import { MobileNav } from './components/layout/MobileNav';
 import { TopNav } from './components/layout/TopNav';
 import type { NavTab } from './components/layout/TopNav';
@@ -24,9 +23,12 @@ import type { Focus, Navigate } from './views/types';
 import { useT } from './lib/i18n';
 
 export default function App() {
-  const { addDeal, resetDemo } = useStore();
+  const {
+    addDeal,
+    resetDemo,
+    settings: { company },
+  } = useStore();
   const alerts = useAlerts();
-  const [signedIn, setSignedIn] = useState(true);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const { theme, toggle: toggleTheme } = useTheme();
   const t = useT();
@@ -41,6 +43,13 @@ export default function App() {
   const [settings, setSettings] = useState<BoardSettings>({ showProbability: true, compact: false });
   const [toast, setToast] = useState<string | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
+  // El <title> de index.html queda como respaldo si la empresa no tiene nombre
+  const fallbackTitle = useRef(document.title);
+
+  // Título de la pestaña = nombre de la empresa configurado en Ajustes
+  useEffect(() => {
+    document.title = company.name.trim() || fallbackTitle.current;
+  }, [company.name]);
 
   // Navegación entre módulos con "foco" opcional (abrir un deal, proyecto o cliente)
   const navigate = useCallback<Navigate>((next, f) => {
@@ -81,13 +90,8 @@ export default function App() {
     resetDemo();
     setQuery('');
     navigate('Pipeline');
-    setToast(t('Datos de la demo restablecidos'));
+    setToast(t('Datos de ejemplo restablecidos'));
   }, [resetDemo, navigate, t]);
-
-  const handleLogout = useCallback(() => {
-    setSignedIn(false);
-    setPaletteOpen(false);
-  }, []);
 
   const openAlert = useCallback((a: Alert) => navigate(a.tab, a.focus), [navigate]);
 
@@ -124,8 +128,6 @@ export default function App() {
 
   const viewProps = { focus, navigate, notify };
 
-  if (!signedIn) return <LoginScreen onLogin={() => setSignedIn(true)} />;
-
   return (
     <div className="flex h-full flex-col overflow-hidden bg-canvas">
       <div
@@ -143,7 +145,6 @@ export default function App() {
         onToggleTheme={toggleTheme}
         onOpenPalette={openPalette}
         onResetDemo={handleReset}
-        onLogout={handleLogout}
         onOpenSettings={openSettings}
       />
 

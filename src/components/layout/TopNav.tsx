@@ -21,22 +21,25 @@ interface TopNavProps {
   onToggleTheme: () => void;
   onOpenPalette: () => void;
   onResetDemo: () => void;
-  onLogout: () => void;
   onOpenSettings: () => void;
 }
 
-export function TopNav({ active, onChange, query, onQuery, searchRef, theme, onToggleTheme, onOpenPalette, onResetDemo, onLogout, onOpenSettings }: TopNavProps) {
+export function TopNav({ active, onChange, query, onQuery, searchRef, theme, onToggleTheme, onOpenPalette, onResetDemo, onOpenSettings }: TopNavProps) {
   const t = useT();
-  const { profile } = useStore().settings;
+  const { profile, company } = useStore().settings;
   const { lang, toggle: toggleLang } = useLang();
   return (
     <header className="relative z-30 flex h-14 shrink-0 items-center gap-6 border-b border-line bg-canvas/80 px-4 backdrop-blur md:px-5">
-      {/* Logo */}
-      <a href="#" className="flex shrink-0 items-center gap-2.5" aria-label={t('Rapport — inicio')}>
-        <span className="flex size-7 items-center justify-center rounded-lg border border-line-strong bg-gradient-to-b from-surface-3 to-surface-2 shadow-inner shadow-ink/5">
-          <Handshake className="size-4 text-fg" strokeWidth={1.75} />
-        </span>
-        <span className="text-[15px] font-semibold tracking-tight text-fg">Rapport</span>
+      {/* Logo: el de la empresa (Ajustes) o el ícono por defecto */}
+      <a href="#" className="flex min-w-0 shrink-0 items-center gap-2.5" aria-label={t('{name} — inicio', { name: company.name })}>
+        {company.logo ? (
+          <img src={company.logo} alt="" className="h-7 max-w-[96px] object-contain" />
+        ) : (
+          <span className="flex size-7 items-center justify-center rounded-lg border border-line-strong bg-gradient-to-b from-surface-3 to-surface-2 shadow-inner shadow-ink/5">
+            <Handshake className="size-4 text-fg" strokeWidth={1.75} />
+          </span>
+        )}
+        <span className="max-w-[180px] truncate text-[15px] font-semibold tracking-tight text-fg">{company.name}</span>
       </a>
 
       {/* Tabs */}
@@ -113,7 +116,6 @@ export function TopNav({ active, onChange, query, onQuery, searchRef, theme, onT
           onToggleTheme={onToggleTheme}
           onOpenPalette={onOpenPalette}
           onResetDemo={onResetDemo}
-          onLogout={onLogout}
           onOpenSettings={onOpenSettings}
         >
           <Avatar name={profile.name} size="md" />
